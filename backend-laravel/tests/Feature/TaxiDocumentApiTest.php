@@ -30,7 +30,10 @@ class TaxiDocumentApiTest extends TestCase
 
         $rc = $this->actingAs($staff, 'sanctum')->post('/api/taxis/'.$taxi->id.'/documents', [
             'document_type' => 'rc',
-            'document' => UploadedFile::fake()->image('registration.png'),
+            'document' => UploadedFile::fake()->createWithContent(
+                'registration.png',
+                base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=')
+            ),
         ]);
 
         $rc->assertCreated()->assertJsonPath('document_type', 'rc');
