@@ -1,5 +1,7 @@
 # RideDesk Customer Mobile App - Development Plan & Blueprint
 
+*Last Updated: 2026-12-25*
+
 > **Target Platform:** Cross-Platform Mobile Application (Android & iOS)  
 > **Ecosystem:** RideDesk Fleet Operations Platform  
 > **Status:** Planning & Architectural Specification  

@@ -1,5 +1,7 @@
 # RideDesk - cPanel Shared Hosting Deployment Guide
 
+*Last Updated: 2026-12-25*
+
 > **Application Version:** `v1.7.0`  
 > **Target Audience:** System Administrators, cPanel Hosting Users, and Technical Buyers.  
 > **Related Documentation:**  

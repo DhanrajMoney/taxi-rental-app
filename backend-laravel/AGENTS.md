@@ -1,5 +1,7 @@
 # Laravel Backend Guidelines
 
+*Last Updated: 2026-12-25*
+
 This directory contains the RideDesk Laravel 13 API. The React client is in the sibling `../frontend-react` directory.
 
 ## Verified prerequisites

@@ -1,5 +1,7 @@
 # RideDesk - Database Configuration Guide
 
+*Last Updated: 2026-12-25*
+
 This guide explains how to set up the MySQL or MariaDB database for RideDesk in production or local environments.
 
 ---

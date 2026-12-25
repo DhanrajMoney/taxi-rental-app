@@ -1,5 +1,7 @@
 # RideDesk Taxi Rental App
 
+*Last Updated: 2026-12-25*
+
 > **Current Version:** `v1.7.0` | **Architecture:** Laravel 11 API + React 18 / Vite 5 SPA
 
 RideDesk is an enterprise-grade taxi rental operations management system split into two independently runnable applications:

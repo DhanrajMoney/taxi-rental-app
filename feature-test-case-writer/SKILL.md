@@ -4,6 +4,9 @@ description: 'Turn a product plan into QA-ready feature test cases for the taxi 
 argument-hint: Which feature or phase should I test?
 disable-model-invocation: true
 ---
+
+*Last Updated: 2026-12-25*
+
 Related skill: `agent-customization`. Use the workflow pattern and keep quality checks explicit and reusable.
 
 Use this skill to translate the project plan into executable feature test cases for the taxi rental operations system.

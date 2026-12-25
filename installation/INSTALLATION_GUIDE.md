@@ -1,6 +1,8 @@
 # RideDesk Taxi Rental Operations Software
 ## Production Installation & Deployment Guide
 
+*Last Updated: 2026-12-25*
+
 > **Application Version:** `v1.7.0`  
 > **Target Audience:** System Administrators, Hosting Providers, DevOps Engineers, and Fleet Operators.  
 > **Architecture:** Laravel 11 RESTful API + React 18 / Vite 5 SPA (Unified Single-Origin or Decoupled)  

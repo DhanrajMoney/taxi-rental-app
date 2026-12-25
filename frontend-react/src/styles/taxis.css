@@ -683,6 +683,18 @@
   color: var(--tx-text-main);
 }
 
+.tx-panel-close:focus-visible,
+.tx-copy-btn:focus-visible,
+.tx-drawer-tab:focus-visible,
+.tx-drawer-photo-card:focus-visible,
+.tx-drawer-upload-photo-btn:focus-visible,
+.tx-panel-btn-edit:focus-visible,
+.tx-panel-btn-delete:focus-visible,
+.tx-detail-retry-btn:focus-visible {
+  outline: 2px solid var(--tx-navy);
+  outline-offset: 2px;
+}
+
 .taxi-id-hero {
   display: flex;
   align-items: center;
@@ -731,6 +743,42 @@
   color: #16a34a;
 }
 
+/* Drawer Category Sub-Menu Tabs */
+.tx-drawer-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 20px;
+  background: var(--tx-surface-subtle);
+  border-bottom: 1px solid var(--tx-border);
+  flex-shrink: 0;
+}
+
+.tx-drawer-tab {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--tx-border);
+  background: var(--tx-surface);
+  color: var(--tx-text-muted);
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: var(--tx-transition);
+  white-space: nowrap;
+}
+
+.tx-drawer-tab:hover {
+  border-color: var(--tx-teal-border);
+  color: var(--tx-navy);
+  background: #f0f7f9;
+}
+
+.tx-drawer-tab.active {
+  background: var(--tx-navy);
+  border-color: var(--tx-navy);
+  color: #ffffff;
+}
+
 /* Scrollable Detail Body with Custom Visible Scroller */
 .tx-panel-body {
   flex: 1 1 auto;
@@ -740,11 +788,58 @@
   padding: 16px 20px 20px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 12px;
   overscroll-behavior: contain;
   scroll-behavior: smooth;
   scrollbar-width: thin;
   scrollbar-color: var(--tx-scrollbar-thumb) var(--tx-scrollbar-track);
+}
+
+.tx-detail-status {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #f0f7f9;
+  border: 1px solid var(--tx-teal-border);
+  color: var(--tx-navy);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.tx-detail-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--tx-danger-bg);
+  border: 1px solid var(--tx-danger-border);
+  color: var(--tx-danger);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.tx-detail-retry-btn {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--tx-danger-border);
+  background: #ffffff;
+  color: var(--tx-danger);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.tx-detail-retry-btn:hover {
+  background: #fee2e2;
+}
+
+.tx-empty-inline {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--tx-text-muted);
+  font-weight: 500;
 }
 
 .tx-panel-body::-webkit-scrollbar {
@@ -779,13 +874,20 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 8px;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.tx-hero-vehicle-info {
+  min-width: 0;
+  flex: 1 1 180px;
 }
 
 .tx-hero-vehicle-name {
   font-size: 1.05rem;
   font-weight: 800;
   color: var(--tx-navy);
+  overflow-wrap: anywhere;
 }
 
 .tx-hero-vehicle-class {
@@ -821,6 +923,9 @@
 
 .tx-drawer-photo-card {
   position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
   border-radius: 8px;
   overflow: hidden;
   border: 1px solid var(--tx-border);
@@ -895,7 +1000,6 @@
   border-radius: 12px;
   border: 1px solid var(--tx-border);
   overflow: hidden;
-  margin-bottom: 8px;
   background: var(--tx-surface);
 }
 
@@ -989,7 +1093,7 @@
   text-align: right;
   flex: 1;
   min-width: 0;
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .tx-detail-val.mono {
@@ -1093,5 +1197,42 @@
 
   .tx-panel-footer {
     flex-direction: column;
+  }
+}
+
+@media (max-width: 420px) {
+  .tx-panel-header {
+    padding: 14px 16px 12px;
+  }
+
+  .tx-drawer-tabs {
+    padding: 8px 16px;
+    gap: 5px;
+  }
+
+  .tx-drawer-tab {
+    padding: 5px 10px;
+    font-size: 0.73rem;
+  }
+
+  .tx-panel-body {
+    padding: 14px 16px 18px;
+  }
+
+  .tx-panel-footer {
+    padding: 12px 16px;
+  }
+
+  .tx-reg-text {
+    font-size: 1.35rem;
+  }
+
+  .tx-detail-row {
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .tx-detail-val {
+    text-align: left;
   }
 }

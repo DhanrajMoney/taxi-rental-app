@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import { TaxiAPI, DriverAPI, OfficeAPI } from "../api/client.js";
 import TaxiForm from "../components/TaxiForm.jsx";
 import useDebouncedValue from "../hooks/useDebouncedValue.js";
@@ -21,14 +21,26 @@ const VEHICLE_ICONS = {
   mini_bus: "🚐",
 };
 
+const DRAWER_TABS = [
+  { id: "all", label: "All" },
+  { id: "specs", label: "Specs & Rates" },
+  { id: "driver", label: "Driver" },
+  { id: "media", label: "Photos & Docs" },
+];
+
 function DetailRow({ label, value, mono, isLink, href }) {
   if (value === null || value === undefined || value === "") return null;
+  const isExternal = href && !href.startsWith("tel:") && !href.startsWith("mailto:");
   return (
     <div className="tx-detail-row">
       <span className="tx-detail-label">{label}</span>
       <span className={`tx-detail-val${mono ? " mono" : ""}`}>
         {isLink && href ? (
-          <a href={href} className="tx-link-val" target="_blank" rel="noopener noreferrer">
+          <a
+            href={href}
+            className="tx-link-val"
+            {...(isExternal ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+          >
             {value}
           </a>
         ) : (
@@ -44,7 +56,7 @@ function DetailSection({ title, icon, children, className = "", scrollable = fal
     <div className={`tx-detail-section ${scrollable ? "scrollable" : ""} ${className}`.trim()}>
       <div className="tx-section-header">
         <div className="tx-section-title-wrap">
-          {icon && <span className="tx-section-icon">{icon}</span>}
+          {icon && <span className="tx-section-icon" aria-hidden="true">{icon}</span>}
           <span className="tx-section-title">{title}</span>
         </div>
       </div>
@@ -66,9 +78,14 @@ export default function Taxis({ canManage = false }) {
   const [editing, setEditing]               = useState(null); // taxi object, "new", or null
   const [selectedTaxi, setSelectedTaxi]     = useState(null);
   const [detailData, setDetailData]         = useState(null);
+  const [drawerTab, setDrawerTab]           = useState("all");
+  const [detailLoading, setDetailLoading]   = useState(false);
+  const [detailError, setDetailError]       = useState("");
   const [copied, setCopied]                 = useState(false);
   const [error, setError]                   = useState("");
   const [loading, setLoading]               = useState(false);
+  const closeBtnRef                         = useRef(null);
+  const lastFocusedRef                      = useRef(null);
 
   /* ── Load taxis & options ── */
   const loadTaxis = useCallback(async () => {
@@ -107,9 +124,28 @@ export default function Taxis({ canManage = false }) {
   }, [canManage]);
 
   /* ── Open taxi details in slide-in drawer ── */
+  const closeDetail = useCallback(() => {
+    setSelectedTaxi(null);
+    setDetailData(null);
+    setDrawerTab("all");
+    setDetailLoading(false);
+    setDetailError("");
+    const previous = lastFocusedRef.current;
+    lastFocusedRef.current = null;
+    if (previous && typeof previous.focus === "function") {
+      requestAnimationFrame(() => previous.focus());
+    }
+  }, []);
+
   function openDetail(taxi) {
+    if (!selectedTaxi && typeof document !== "undefined") {
+      lastFocusedRef.current = document.activeElement;
+    }
     setSelectedTaxi(taxi);
     setDetailData(taxi); // Instant display
+    setDrawerTab("all");
+    setDetailLoading(true);
+    setDetailError("");
 
     // Fetch full relation details (including documents) in background
     TaxiAPI.get(taxi.id).then((res) => {
@@ -117,15 +153,31 @@ export default function Taxis({ canManage = false }) {
       if (full && full.id === taxi.id) {
         setDetailData(full);
       }
-    }).catch(() => {
-      // Kept fallback
+    }).catch((err) => {
+      setDetailError(err?.response?.data?.message || "Could not load full vehicle details.");
+    }).finally(() => {
+      setDetailLoading(false);
     });
   }
 
-  function closeDetail() {
-    setSelectedTaxi(null);
-    setDetailData(null);
-  }
+  useEffect(() => {
+    if (!selectedTaxi) return;
+    const frame = requestAnimationFrame(() => {
+      closeBtnRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [selectedTaxi?.id]);
+
+  useEffect(() => {
+    if (!selectedTaxi || editing) return;
+    function onKeyDown(e) {
+      if (e.key === "Escape") {
+        closeDetail();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedTaxi, editing, closeDetail]);
 
   /* ── Copy Reg Number ── */
   function handleCopyReg() {
@@ -149,12 +201,18 @@ export default function Taxis({ canManage = false }) {
 
       // Refresh sidepanel if the edited taxi is currently open
       if (selectedTaxi && editing && editing.id === selectedTaxi.id) {
+        setDetailLoading(true);
+        setDetailError("");
         TaxiAPI.get(selectedTaxi.id).then((res) => {
           const fresh = res?.data || res;
           if (fresh) {
             setSelectedTaxi(fresh);
             setDetailData(fresh);
           }
+        }).catch((err) => {
+          setDetailError(err?.response?.data?.message || "Saved, but could not refresh vehicle details.");
+        }).finally(() => {
+          setDetailLoading(false);
         });
       }
     } catch (err) {
@@ -517,8 +575,9 @@ export default function Taxis({ canManage = false }) {
 
       <aside
         className={`taxi-detail-panel${selectedTaxi ? " open" : ""}`}
-        role="complementary"
-        aria-label="Taxi detail drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="tx-drawer-title"
       >
         {panelTaxi && (
           <>
@@ -528,12 +587,19 @@ export default function Taxis({ canManage = false }) {
               style={{ borderBottomColor: statusInfo.color + "40", background: statusInfo.bg }}
             >
               <div className="tx-panel-header-top">
-                <span className="tx-panel-status-dot" style={{ background: statusInfo.color }} />
+                <span className="tx-panel-status-dot" style={{ background: statusInfo.color }} aria-hidden="true" />
                 <span className="tx-panel-status-label" style={{ color: statusInfo.color }}>
-                  {statusInfo.icon} {statusInfo.label}
+                  <span aria-hidden="true">{statusInfo.icon}</span> {statusInfo.label}
                 </span>
-                <button className="tx-panel-close" onClick={closeDetail} title="Close drawer" aria-label="Close">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" width="18" height="18">
+                <button
+                  ref={closeBtnRef}
+                  type="button"
+                  className="tx-panel-close"
+                  onClick={closeDetail}
+                  title="Close drawer"
+                  aria-label="Close drawer"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" width="18" height="18" aria-hidden="true">
                     <path d="M18 6 6 18M6 6l12 12" />
                   </svg>
                 </button>
@@ -541,18 +607,19 @@ export default function Taxis({ canManage = false }) {
 
               {/* Registration Number Hero */}
               <div className="taxi-id-hero">
-                <span className="tx-reg-text">{panelTaxi.reg_number}</span>
+                <span id="tx-drawer-title" className="tx-reg-text">{panelTaxi.reg_number}</span>
                 <button
+                  type="button"
                   className={`tx-copy-btn${copied ? " copied" : ""}`}
                   onClick={handleCopyReg}
                   title="Copy vehicle registration"
                 >
                   {copied ? (
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" width="14" height="14">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" width="14" height="14" aria-hidden="true">
                       <path d="M20 6 9 17l-5-5" />
                     </svg>
                   ) : (
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14" aria-hidden="true">
                       <rect x="9" y="9" width="13" height="13" rx="2" />
                       <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
                     </svg>
@@ -562,16 +629,69 @@ export default function Taxis({ canManage = false }) {
               </div>
             </div>
 
+            {/* Category Sub-Menu Tabs */}
+            <div
+              className="tx-drawer-tabs"
+              role="tablist"
+              aria-label="Taxi detail categories"
+              onKeyDown={(e) => {
+                if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+                e.preventDefault();
+                const idx = DRAWER_TABS.findIndex((t) => t.id === drawerTab);
+                const nextIdx = e.key === "ArrowRight"
+                  ? (idx + 1) % DRAWER_TABS.length
+                  : (idx - 1 + DRAWER_TABS.length) % DRAWER_TABS.length;
+                setDrawerTab(DRAWER_TABS[nextIdx].id);
+              }}
+            >
+              {DRAWER_TABS.map((t) => (
+                <button
+                  key={t.id}
+                  id={`tx-drawer-tab-${t.id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={drawerTab === t.id}
+                  aria-controls="tx-drawer-tabpanel"
+                  className={`tx-drawer-tab${drawerTab === t.id ? " active" : ""}`}
+                  onClick={() => setDrawerTab(t.id)}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
             {/* Scrollable Body */}
-            <div className="tx-panel-body">
+            <div
+              id="tx-drawer-tabpanel"
+              role="tabpanel"
+              aria-labelledby={`tx-drawer-tab-${drawerTab}`}
+              className="tx-panel-body"
+            >
+              {detailLoading && (
+                <div className="tx-detail-status" role="status">Loading full vehicle details…</div>
+              )}
+
+              {detailError && (
+                <div className="tx-detail-error" role="alert">
+                  <span>{detailError}</span>
+                  <button
+                    type="button"
+                    className="tx-detail-retry-btn"
+                    onClick={() => openDetail(panelTaxi)}
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
+
               {/* Hero Specs Banner */}
               <div className="tx-hero-banner">
-                <div>
+                <div className="tx-hero-vehicle-info">
                   <div className="tx-hero-vehicle-name">
-                    {vehicleIcon} {panelTaxi.make_model || "Fleet Vehicle"}
+                    <span aria-hidden="true">{vehicleIcon}</span> {panelTaxi.make_model || "Fleet Vehicle"}
                   </div>
                   <div className="tx-hero-vehicle-class">
-                    {panelTaxi.vehicle_type ? panelTaxi.vehicle_type.replace("_", " ") : "Vehicle"}
+                    {panelTaxi.vehicle_type ? panelTaxi.vehicle_type.replaceAll("_", " ") : "Vehicle"}
                     {panelTaxi.year_of_manufacture ? ` • ${panelTaxi.year_of_manufacture}` : ""}
                   </div>
                 </div>
@@ -587,45 +707,65 @@ export default function Taxis({ canManage = false }) {
               </div>
 
               {/* Vehicle Photographs Gallery */}
-              {(panelTaxi.photo_front_url || panelTaxi.photo_front_path || panelTaxi.photo_back_url || panelTaxi.photo_back_path) && (
-                <DetailSection title="Vehicle Photographs" icon="📷">
+              {(drawerTab === "all" || drawerTab === "media") && (
+              <DetailSection title="Vehicle Photographs" icon="📷">
+                {(panelTaxi.photo_front_url || panelTaxi.photo_front_path || panelTaxi.photo_back_url || panelTaxi.photo_back_path) ? (
                   <div className="tx-drawer-photos-grid">
                     {(panelTaxi.photo_front_url || panelTaxi.photo_front_path) && (
-                      <div
+                      <button
+                        type="button"
                         className="tx-drawer-photo-card"
-                        onClick={() => window.open(panelTaxi.photo_front_url || `/storage/${String(panelTaxi.photo_front_path).replace(/^\/+/, "")}`, "_blank")}
+                        onClick={() => window.open(panelTaxi.photo_front_url || `/storage/${String(panelTaxi.photo_front_path).replace(/^\/+/, "")}`, "_blank", "noopener,noreferrer")}
                         title="Click to view full front photo"
+                        aria-label="View full front vehicle photograph"
                       >
                         <img
                           src={panelTaxi.photo_front_url || `/storage/${String(panelTaxi.photo_front_path).replace(/^\/+/, "")}`}
-                          alt="Front view"
+                          alt={`${panelTaxi.reg_number} front view`}
                           className="tx-drawer-photo-img"
                         />
                         <span className="tx-drawer-photo-label">Front View</span>
-                      </div>
+                      </button>
                     )}
                     {(panelTaxi.photo_back_url || panelTaxi.photo_back_path) && (
-                      <div
+                      <button
+                        type="button"
                         className="tx-drawer-photo-card"
-                        onClick={() => window.open(panelTaxi.photo_back_url || `/storage/${String(panelTaxi.photo_back_path).replace(/^\/+/, "")}`, "_blank")}
-                        title="Click to view full back photo"
+                        onClick={() => window.open(panelTaxi.photo_back_url || `/storage/${String(panelTaxi.photo_back_path).replace(/^\/+/, "")}`, "_blank", "noopener,noreferrer")}
+                        title="Click to view full rear photo"
+                        aria-label="View full rear vehicle photograph"
                       >
                         <img
                           src={panelTaxi.photo_back_url || `/storage/${String(panelTaxi.photo_back_path).replace(/^\/+/, "")}`}
-                          alt="Back view"
+                          alt={`${panelTaxi.reg_number} rear view`}
                           className="tx-drawer-photo-img"
                         />
                         <span className="tx-drawer-photo-label">Rear / Back View</span>
-                      </div>
+                      </button>
                     )}
                   </div>
-                </DetailSection>
+                ) : (
+                  <div className="tx-no-photos-card">
+                    <span className="tx-no-photos-text">No vehicle photographs uploaded</span>
+                    {canManage && (
+                      <button
+                        type="button"
+                        className="tx-drawer-upload-photo-btn"
+                        onClick={() => setEditing(panelTaxi)}
+                      >
+                        + Add Photos
+                      </button>
+                    )}
+                  </div>
+                )}
+              </DetailSection>
               )}
 
               {/* Technical Specifications */}
+              {(drawerTab === "all" || drawerTab === "specs") && (
               <DetailSection title="Vehicle Specifications" icon="⚙️">
                 <DetailRow label="Make & Model" value={panelTaxi.make_model} />
-                <DetailRow label="Vehicle Type" value={panelTaxi.vehicle_type ? panelTaxi.vehicle_type.replace("_", " ").toUpperCase() : "—"} />
+                <DetailRow label="Vehicle Type" value={panelTaxi.vehicle_type ? panelTaxi.vehicle_type.replaceAll("_", " ").toUpperCase() : "—"} />
                 <DetailRow label="Year Model" value={panelTaxi.year_of_manufacture} />
                 <DetailRow label="Ownership" value={panelTaxi.ownership} />
                 <DetailRow label="Capacity" value={panelTaxi.seating_capacity ? `${panelTaxi.seating_capacity} Passengers` : null} />
@@ -636,8 +776,10 @@ export default function Taxis({ canManage = false }) {
                   mono
                 />
               </DetailSection>
+              )}
 
               {/* Assigned Driver */}
+              {(drawerTab === "all" || drawerTab === "driver") && (
               <DetailSection title="Assigned Driver" icon="👨‍✈️">
                 <DetailRow label="Driver Name" value={panelTaxi.driver?.name || "No Driver Assigned"} />
                 <DetailRow
@@ -648,8 +790,10 @@ export default function Taxis({ canManage = false }) {
                 />
                 <DetailRow label="Driver License" value={panelTaxi.driver?.license_number} mono />
               </DetailSection>
+              )}
 
               {/* Rates & Pricing Policy */}
+              {(drawerTab === "all" || drawerTab === "specs") && (
               <DetailSection title="Rates & Billing Policy" icon="💳">
                 <DetailRow
                   label="Pricing Model"
@@ -660,58 +804,76 @@ export default function Taxis({ canManage = false }) {
                   value={`${formatCurrency(panelTaxi.rate_amount ?? panelTaxi.daily_rate)} / ${panelTaxi.pricing_type === "per_km" ? "km" : "day"}`}
                 />
               </DetailSection>
+              )}
 
               {/* Branch / Office Assignment */}
+              {(drawerTab === "all" || drawerTab === "specs") && (
               <DetailSection title="Branch Location" icon="🏢">
                 <DetailRow label="Office" value={panelTaxi.office?.name || "Primary / Head Office"} />
                 <DetailRow label="Address" value={panelTaxi.office?.address || panelTaxi.office?.city} />
               </DetailSection>
+              )}
 
               {/* Vehicle Documents & Compliance */}
-              {panelTaxi.documents && panelTaxi.documents.length > 0 && (
-                <DetailSection title="Compliance Documents" icon="📁">
-                  {panelTaxi.documents.map((doc) => (
-                    <DetailRow
-                      key={doc.id}
-                      label={doc.title || doc.document_type || "Document"}
-                      value={doc.expiry_date ? `Exp: ${doc.expiry_date}` : "Attached"}
-                    />
-                  ))}
-                </DetailSection>
+              {(drawerTab === "all" || drawerTab === "media") && (
+              <DetailSection title="Compliance Documents" icon="📁">
+                {panelTaxi.documents && panelTaxi.documents.length > 0 ? (
+                  panelTaxi.documents.map((doc) => {
+                    const docHref = doc.file_url || (doc.file_path ? `/storage/${String(doc.file_path).replace(/^\/+/, "")}` : null);
+                    return (
+                      <DetailRow
+                        key={doc.id}
+                        label={doc.title || doc.document_type || "Document"}
+                        value={doc.expiry_date ? `Exp: ${doc.expiry_date}` : "View document"}
+                        isLink={Boolean(docHref)}
+                        href={docHref}
+                      />
+                    );
+                  })
+                ) : (
+                  <p className="tx-empty-inline">
+                    {detailLoading ? "Loading documents…" : "No compliance documents uploaded."}
+                  </p>
+                )}
+              </DetailSection>
               )}
 
               {/* Notes & Remarks */}
-              {panelTaxi.notes && (
+              {(drawerTab === "all" || drawerTab === "media") && panelTaxi.notes && (
                 <DetailSection title="Vehicle Remarks & Notes" icon="📝">
                   <p className="tx-notes-box">{panelTaxi.notes}</p>
                 </DetailSection>
               )}
 
               {/* System Audit Timestamps */}
+              {(drawerTab === "all" || drawerTab === "specs") && (
               <DetailSection title="Audit Records" icon="🕐">
                 <DetailRow label="Registered" value={formatDateTime(panelTaxi.created_at)} />
                 <DetailRow label="Last Updated" value={formatDateTime(panelTaxi.updated_at)} />
               </DetailSection>
+              )}
             </div>
 
             {/* Drawer Action Footer */}
             {canManage && (
               <div className="tx-panel-footer">
                 <button
+                  type="button"
                   className="tx-panel-btn-edit"
                   onClick={() => setEditing(panelTaxi)}
                 >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="15" height="15">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="15" height="15" aria-hidden="true">
                     <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
                     <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
                   </svg>
                   Edit Taxi
                 </button>
                 <button
+                  type="button"
                   className="tx-panel-btn-delete"
                   onClick={() => handleDelete(panelTaxi.id)}
                 >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="15" height="15">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="15" height="15" aria-hidden="true">
                     <polyline points="3 6 5 6 21 6" />
                     <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
                   </svg>

@@ -1,5 +1,7 @@
 # Taxi Rental App Feature Test Cases
 
+*Last Updated: 2026-12-25*
+
 This document was derived from the current plan in `plan.md` and is intended to be used with the feature-test-case-writer skill.
 
 > Last reviewed: 2026-10-01. Baseline verification: 15 Laravel tests pass; the frontend production build succeeds. These notes track implementation status, not manual execution of every case.

@@ -1,5 +1,7 @@
 # Rent A Ride Desk — Invoice & Billing Section Plan
 
+*Last Updated: 2026-12-25*
+
 > **Target Platform:** Web Operations Dashboard (`backend-laravel` + `frontend-react`)  
 > **Status:** Planning & Architectural Specification  
 > **Created:** 2026-12-04  

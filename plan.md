@@ -1,5 +1,7 @@
 # Rent A Ride Desk Feature Plan
 
+*Last Updated: 2026-12-25*
+
 > Last reviewed: 2026-10-19
 
 ## Goal
