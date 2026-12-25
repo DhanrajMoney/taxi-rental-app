@@ -9,6 +9,7 @@ use App\Models\Customer;
 use App\Models\Driver;
 use App\Models\Notification;
 use App\Models\Taxi;
+use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -125,13 +126,22 @@ class BookingController extends Controller
 
             $pickupDate = $booking->pickup_date->format('d M Y');
             $returnDate = $booking->return_date->format('d M Y');
+            $ref = $this->formatBookingRef($booking);
+            $statusLabel = ucfirst($booking->status);
 
-            // Create notification
+            // Create admin/staff notification
             Notification::create([
                 'type' => 'booking_created',
                 'title' => 'New Booking Created',
-                'message' => "Booking #{$booking->id} for {$booking->customer_name} from {$pickupDate} to {$returnDate} is {$booking->status}.",
+                'message' => "{$ref} for {$booking->customer_name} ({$pickupDate} – {$returnDate}) is {$statusLabel}.",
             ]);
+
+            $this->notifyAssignedDriver(
+                $booking,
+                'booking_assigned',
+                'New Trip Assigned',
+                "{$ref} for {$booking->customer_name} ({$booking->pickup_location} → {$booking->drop_location}, {$pickupDate} – {$returnDate}) is assigned to you."
+            );
 
             return $booking;
         });
@@ -152,6 +162,7 @@ class BookingController extends Controller
     {
         $data = $request->validated();
         $oldStatus = $booking->status;
+        $oldDriverId = $booking->driver_id;
 
         $booking = DB::transaction(function () use ($data, $booking) {
             $data = $this->applyPricingSnapshot($data, $booking);
@@ -167,12 +178,33 @@ class BookingController extends Controller
             return $booking;
         });
 
+        $ref = $this->formatBookingRef($booking);
+        $driverChanged = (int) ($booking->driver_id ?? 0) !== (int) ($oldDriverId ?? 0);
+
         if (isset($data['status']) && $data['status'] !== $oldStatus) {
+            $fromStatus = ucfirst($oldStatus);
+            $toStatus = ucfirst($booking->status);
+
             Notification::create([
                 'type' => 'booking_status',
                 'title' => 'Booking Status Updated',
-                'message' => "Booking #{$booking->id} status changed from {$oldStatus} to {$booking->status}.",
+                'message' => "{$ref} ({$booking->customer_name}) changed from {$fromStatus} → {$toStatus}.",
             ]);
+
+            $this->notifyAssignedDriver(
+                $booking,
+                'booking_status',
+                'Trip Status Updated',
+                "{$ref} ({$booking->customer_name}) changed from {$fromStatus} → {$toStatus}."
+            );
+        } elseif ($driverChanged && $booking->driver_id) {
+            $pickupDate = $booking->pickup_date?->format('d M Y') ?? '';
+            $this->notifyAssignedDriver(
+                $booking,
+                'booking_assigned',
+                'New Trip Assigned',
+                "{$ref} for {$booking->customer_name} ({$booking->pickup_location} → {$booking->drop_location}" . ($pickupDate ? ", {$pickupDate}" : '') . ') is assigned to you.'
+            );
         }
 
         return response()->json($booking->load(['taxi', 'driver', 'customer', 'office', 'expenses', 'expenses.driver', 'expenses.approver']));
@@ -193,7 +225,8 @@ class BookingController extends Controller
                 : $logEntry;
         }
 
-        $notificationMsg = "Booking #{$booking->id} for {$booking->customer_name} has been cancelled.";
+        $ref = $this->formatBookingRef($booking);
+        $notificationMsg = "{$ref} for {$booking->customer_name} has been cancelled.";
         if ($reason) {
             $notificationMsg .= " Reason: {$reason}.";
         }
@@ -206,9 +239,40 @@ class BookingController extends Controller
                 'title' => 'Booking Cancelled',
                 'message' => $notificationMsg,
             ]);
+
+            $this->notifyAssignedDriver(
+                $booking,
+                'booking_status',
+                'Trip Cancelled',
+                $notificationMsg
+            );
         });
 
         return response()->json(['message' => 'Booking cancelled']);
+    }
+
+    private function formatBookingRef(Booking $booking): string
+    {
+        return sprintf('#BK-%05d', $booking->id);
+    }
+
+    private function notifyAssignedDriver(Booking $booking, string $type, string $title, string $message): void
+    {
+        if (! $booking->driver_id) {
+            return;
+        }
+
+        $driverUserId = User::where('driver_id', $booking->driver_id)->value('id');
+        if (! $driverUserId) {
+            return;
+        }
+
+        Notification::create([
+            'user_id' => $driverUserId,
+            'type' => $type,
+            'title' => $title,
+            'message' => $message,
+        ]);
     }
 
     private function applyUserAccessScope($query, $user): void
