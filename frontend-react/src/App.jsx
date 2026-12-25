@@ -172,6 +172,26 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [showProfile, setShowProfile] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return localStorage.getItem("ridedesk_sidebar_collapsed") === "true";
+    } catch {
+      return false;
+    }
+  });
+
+  function toggleSidebar() {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("ridedesk_sidebar_collapsed", String(next));
+      } catch {
+        // Ignore storage errors in restricted environments
+      }
+      return next;
+    });
+  }
 
   const role = user?.role || "staff";
   const isAdmin = role === "admin";
@@ -255,17 +275,36 @@ export default function App() {
     : activePage.description;
 
   return (
-    <div className="dashboard-shell">
-      <aside className="dashboard-sidebar">
+    <div className={`dashboard-shell${sidebarCollapsed ? " sidebar-collapsed" : ""}`}>
+      <aside className="dashboard-sidebar" aria-label="Sidebar">
         <div className="brand-lockup">
-          <span className="brand-mark">RR</span>
-          <div>
-            <strong>Rent A Ride</strong>
-            <span>Desk</span>
+          <div className="brand-lockup-info">
+            <span className="brand-mark">RR</span>
+            <div className="brand-text">
+              <strong>Rent A Ride</strong>
+              <span>Desk</span>
+            </div>
           </div>
+          <button
+            type="button"
+            className="sidebar-toggle-btn"
+            onClick={toggleSidebar}
+            aria-expanded={!sidebarCollapsed}
+            aria-controls="dashboard-sidebar-nav"
+            aria-label={sidebarCollapsed ? "Expand side menu" : "Collapse side menu"}
+            title={sidebarCollapsed ? "Expand side menu" : "Collapse side menu"}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              {sidebarCollapsed ? (
+                <polyline points="9 18 15 12 9 6" />
+              ) : (
+                <polyline points="15 18 9 12 15 6" />
+              )}
+            </svg>
+          </button>
         </div>
 
-        <nav className="dashboard-nav" aria-label="Main navigation">
+        <nav id="dashboard-sidebar-nav" className="dashboard-nav" aria-label="Main navigation">
           {navSections.map((section) => {
             const visibleItems = section.items.filter((item) => item.visible);
             if (visibleItems.length === 0) return null;
@@ -278,6 +317,8 @@ export default function App() {
                     type="button"
                     className={tab === id ? "active" : ""}
                     onClick={() => setTab(id)}
+                    aria-label={label}
+                    title={sidebarCollapsed ? label : undefined}
                   >
                     <span className="nav-icon"><NavIcon name={icon} /></span>
                     <span className="nav-label">{label}</span>
