@@ -58,13 +58,13 @@ export default function UserForm({
   }
 
   return (
-    <div className="usr-modal-overlay" onClick={onCancel} role="dialog" aria-modal="true">
+    <div className="usr-modal-overlay" onClick={onCancel} role="dialog" aria-modal="true" aria-labelledby="usr-modal-title">
       <div className="usr-modal-card" onClick={(e) => e.stopPropagation()}>
         {/* Modal Header */}
         <div className="usr-modal-header">
           <div className="usr-modal-header-text">
-            <h3>
-              <span>{isEditing ? "✏️" : "➕"}</span>
+            <h3 id="usr-modal-title">
+              <span aria-hidden="true">{isEditing ? "✏️" : "➕"}</span>
               {isEditing ? `Edit User: ${initial.name}` : "Create New User"}
               {isSelf && <span className="badge-you">Your Account</span>}
             </h3>
