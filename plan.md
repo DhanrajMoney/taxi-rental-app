@@ -1,8 +1,8 @@
 # Rent A Ride Desk Feature Plan
 
-*Last Updated: 2026-12-25*
+*Last Updated: 2026-12-26*
 
-> Last reviewed: 2026-10-19
+> Last reviewed: 2026-12-26
 
 ## Goal
 Build a complete taxi rental operations dashboard for admins, staff, and drivers.
@@ -427,6 +427,27 @@ Build a complete taxi rental operations dashboard for admins, staff, and drivers
   - Automated PHPUnit test suite in `UserManagementTest.php` (8 tests passing) verifying user listing, pagination, filtering, creation, updating, role assignment, and self-deletion prevention.
 
 **Done when:** Fleet administrators can efficiently manage user credentials, assign roles and branch offices, search and paginate through user records, and maintain system security with dedicated test coverage.
+
+## Phase 21: v1.8.0 Performance, UI Redesign & Notification Isolation
+**Priority:** High
+
+**Status:** Completed in Laravel API and React SPA (`v1.8.0`).
+
+- **Backend Query & Transaction Optimizations:**
+  - Consolidated `DashboardController` maintenance metrics into a single `selectRaw` aggregate query and removed unused `customer` eager loads.
+  - Added `bookings.expenses` eager loading on `DriverController::show` and `CustomerController::show` to eliminate N+1 serialization queries.
+  - Preloaded existing records via `whereIn` in `ImportController::confirm`, clamped `per_page` bounds across controllers, enforced `staff` `office_id` isolation on single-record endpoints, and wrapped multi-step writes in `DB::transaction`.
+- **Frontend Performance & Shared Utilities:**
+  - Added `AbortController` request cancellation, debounced search in `Reports.jsx` and `Maintenance.jsx`, `Map`-indexed booking lookups in `Reports.jsx`, single-pass compliance memoization in `Drivers.jsx`, and shared `downloadBlob`, `extractApiError`, and `calculateTripDays` helpers in `src/utils/format.js`.
+  - Dispatched `ridedesk:unauthorized` on 401 responses in `client.js` so `App.jsx` resets session state cleanly, and paused `NotificationDropdown.jsx` polling when `document.hidden` is true.
+- **UI & Workflow Redesigns:**
+  - **Driver Dispatch Portal (`DriverWorkspace.jsx`, `driver-workspace.css`):** Dedicated driver workspace with shift summary, active/next trip spotlight, filtered trip cards, and slide-over trip & ride-expense drawer.
+  - **Maintenance Desk (`Maintenance.jsx`, `maintenance.css`):** Clickable KPI filter cards, Table/Cards view toggle, and redesigned work-order modal.
+  - **Upload Document, Taxi & Driver Modals (`DocumentsPanel.jsx`, `TaxiForm.jsx`, `DriverForm.jsx`):** Unified dark-navy gradient modal headers, `max-width: 930px` sizing on Taxi/Driver modals, stepped tabs with live checklist bars, image thumbnail previews, and keyboard shortcuts (`Esc` / `Ctrl+Enter`).
+- **Per-User Notification Read Tracking & Driver Isolation:**
+  - Added `notification_reads` migration and `NotificationRead` model so broadcast (`user_id = null`) notifications track `read_at` per user, isolated `driver` users to their own `user_id` notifications, formatted booking references as `#BK-00004`, and sent personal notifications to assigned drivers on trip assignment, status updates, and cancellations.
+
+**Done when:** All v1.8.0 optimizations, redesigned modals/workflows, and per-user notification tracking are built and verified.
 
 ## Technical Checklist
 
