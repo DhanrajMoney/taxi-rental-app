@@ -431,6 +431,18 @@ class ImportController extends Controller
         $updated = 0;
         $skipped = 0;
 
+        // Preload existing records in bulk to avoid N+1 queries inside the import loop
+        $mappedRows = array_column($validated['rows'], 'mapped');
+        $existingCustomers = $type === 'customers'
+            ? Customer::whereIn('phone', array_filter(array_column($mappedRows, 'phone')))->get()->keyBy('phone')
+            : collect();
+        $existingTaxis = $type === 'taxis'
+            ? Taxi::whereIn('reg_number', array_filter(array_column($mappedRows, 'reg_number')))->get()->keyBy('reg_number')
+            : collect();
+        $existingDrivers = $type === 'drivers'
+            ? Driver::whereIn('license_number', array_filter(array_column($mappedRows, 'license_number')))->get()->keyBy('license_number')
+            : collect();
+
         DB::beginTransaction();
         try {
             foreach ($validated['rows'] as $rowItem) {
@@ -438,7 +450,7 @@ class ImportController extends Controller
 
                 switch ($type) {
                     case 'customers':
-                        $existing = Customer::where('phone', $data['phone'])->first();
+                        $existing = $existingCustomers->get($data['phone'] ?? '');
                         if ($existing && $duplicateAction === 'skip') {
                             $skipped++;
                             break;
@@ -453,6 +465,7 @@ class ImportController extends Controller
                                 'office_id' => $user?->office_id ?? $existing?->office_id,
                             ]
                         );
+                        $existingCustomers->put($customer->phone, $customer);
 
                         if ($customer->wasRecentlyCreated) {
                             $imported++;
@@ -462,7 +475,7 @@ class ImportController extends Controller
                         break;
 
                     case 'taxis':
-                        $existing = Taxi::where('reg_number', $data['reg_number'])->first();
+                        $existing = $existingTaxis->get($data['reg_number'] ?? '');
                         if ($existing && $duplicateAction === 'skip') {
                             $skipped++;
                             break;
@@ -489,6 +502,7 @@ class ImportController extends Controller
                                 'office_id' => $user?->office_id ?? $existing?->office_id,
                             ]
                         );
+                        $existingTaxis->put($taxi->reg_number, $taxi);
 
                         if ($taxi->wasRecentlyCreated) {
                             $imported++;
@@ -498,7 +512,7 @@ class ImportController extends Controller
                         break;
 
                     case 'drivers':
-                        $existing = Driver::where('license_number', $data['license_number'])->first();
+                        $existing = $existingDrivers->get($data['license_number'] ?? '');
                         if ($existing && $duplicateAction === 'skip') {
                             $skipped++;
                             break;
@@ -517,6 +531,7 @@ class ImportController extends Controller
                                 'office_id' => $user?->office_id ?? $existing?->office_id,
                             ]
                         );
+                        $existingDrivers->put($driver->license_number, $driver);
 
                         if ($driver->wasRecentlyCreated) {
                             $imported++;

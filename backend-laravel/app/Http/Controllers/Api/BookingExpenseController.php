@@ -184,21 +184,33 @@ class BookingExpenseController extends Controller
             }
         }
 
+        $receiptPath = null;
         if ($request->hasFile('receipt')) {
             $file = $request->file('receipt');
-            $data['receipt_path'] = $file->store('expenses/receipts', 'local');
+            $receiptPath = $file->store('expenses/receipts', 'local');
+            $data['receipt_path'] = $receiptPath;
             $data['receipt_original_name'] = $file->getClientOriginalName();
         }
 
-        $expense = BookingExpense::create($data);
+        try {
+            $expense = \Illuminate\Support\Facades\DB::transaction(function () use ($data, $booking) {
+                $expense = BookingExpense::create($data);
 
-        // Record notification
-        $catLabel = BookingExpense::CATEGORIES[$expense->category] ?? ucfirst($expense->category);
-        Notification::create([
-            'type' => 'booking_expense_logged',
-            'title' => 'Ride Expense Logged',
-            'message' => "New expense of {$expense->amount} ({$catLabel}) logged for Booking #{$booking->id}.",
-        ]);
+                $catLabel = BookingExpense::CATEGORIES[$expense->category] ?? ucfirst($expense->category);
+                Notification::create([
+                    'type' => 'booking_expense_logged',
+                    'title' => 'Ride Expense Logged',
+                    'message' => "New expense of {$expense->amount} ({$catLabel}) logged for Booking #{$booking->id}.",
+                ]);
+
+                return $expense;
+            });
+        } catch (\Throwable $e) {
+            if ($receiptPath) {
+                Storage::disk('local')->delete($receiptPath);
+            }
+            throw $e;
+        }
 
         return response()->json($expense->load(['driver', 'approver']), 201);
     }

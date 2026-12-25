@@ -38,8 +38,10 @@ class TaxiController extends Controller
             $query->where('vehicle_type', $type);
         }
 
+        $perPage = min(max($request->integer('per_page', 15), 1), 100);
+
         return response()->json(
-            $query->latest()->paginate($request->integer('per_page', 15))
+            $query->latest()->paginate($perPage)
         );
     }
 
@@ -69,14 +71,21 @@ class TaxiController extends Controller
     }
 
     // GET /api/taxis/{taxi}
-    public function show(Taxi $taxi)
+    public function show(Request $request, Taxi $taxi)
     {
+        if ($this->deniesOfficeAccess($request, $taxi)) {
+            return response()->json(['message' => 'Forbidden'], 403);
+        }
+
         return response()->json($taxi->load(['driver', 'office', 'documents']));
     }
 
     // PUT /api/taxis/{taxi}
     public function update(StoreTaxiRequest $request, Taxi $taxi)
     {
+        if ($this->deniesOfficeAccess($request, $taxi)) {
+            return response()->json(['message' => 'Forbidden'], 403);
+        }
         $data = $request->validated();
 
         if ($request->hasFile('document')) {
@@ -121,8 +130,11 @@ class TaxiController extends Controller
     }
 
     // DELETE /api/taxis/{taxi}  (soft delete)
-    public function destroy(Taxi $taxi)
+    public function destroy(Request $request, Taxi $taxi)
     {
+        if ($this->deniesOfficeAccess($request, $taxi)) {
+            return response()->json(['message' => 'Forbidden'], 403);
+        }
         $localFilePaths = $taxi->documents()->pluck('file_path')
             ->merge(MaintenanceRecord::where('taxi_id', $taxi->id)->pluck('bill_path'))
             ->filter()
@@ -145,5 +157,14 @@ class TaxiController extends Controller
         }
 
         return response()->json(['message' => 'Taxi permanently deleted'], 200);
+    }
+
+    private function deniesOfficeAccess(Request $request, Taxi $taxi): bool
+    {
+        $user = $request->user();
+
+        return $user?->role === 'staff'
+            && $user->office_id
+            && (int) $taxi->office_id !== (int) $user->office_id;
     }
 }

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\LoginActivity;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Validation\ValidationException;
@@ -58,16 +59,20 @@ class AuthController extends Controller
             ]);
         }
 
-        $user->tokens()->delete();
-        $token = $user->createToken('ridedesk-web')->plainTextToken;
+        $token = DB::transaction(function () use ($user, $request) {
+            $user->tokens()->delete();
+            $token = $user->createToken('ridedesk-web')->plainTextToken;
 
-        // Record login activity
-        LoginActivity::create([
-            'user_id' => $user->id,
-            'ip_address' => $request->ip(),
-            'user_agent' => $request->header('User-Agent'),
-            'logged_in_at' => now(),
-        ]);
+            // Record login activity
+            LoginActivity::create([
+                'user_id' => $user->id,
+                'ip_address' => $request->ip(),
+                'user_agent' => $request->header('User-Agent'),
+                'logged_in_at' => now(),
+            ]);
+
+            return $token;
+        });
 
         return response()->json([
             'token' => $token,

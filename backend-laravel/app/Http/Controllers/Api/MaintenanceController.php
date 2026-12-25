@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\MaintenanceRecord;
 use App\Models\Taxi;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 class MaintenanceController extends Controller
@@ -30,8 +31,12 @@ class MaintenanceController extends Controller
         return response()->json($query->paginate($perPage));
     }
 
-    public function show(MaintenanceRecord $maintenance)
+    public function show(Request $request, MaintenanceRecord $maintenance)
     {
+        if ($this->deniesOfficeAccess($request, $maintenance)) {
+            return response()->json(['message' => 'Forbidden'], 403);
+        }
+
         return response()->json($maintenance->load(['taxi', 'taxi.office']));
     }
 
@@ -52,16 +57,27 @@ class MaintenanceController extends Controller
         }
 
         unset($validated['bill']);
-        $record = MaintenanceRecord::create($validated);
 
-        $taxi = Taxi::findOrFail($validated['taxi_id']);
-        $taxi->update(['odometer_reading' => $validated['odometer_reading']]);
+        $record = DB::transaction(function () use ($validated) {
+            $record = MaintenanceRecord::create($validated);
+
+            $taxi = Taxi::query()->lockForUpdate()->findOrFail($validated['taxi_id']);
+            if ((int) $validated['odometer_reading'] > (int) $taxi->odometer_reading) {
+                $taxi->update(['odometer_reading' => $validated['odometer_reading']]);
+            }
+
+            return $record;
+        });
 
         return response()->json($record->load(['taxi', 'taxi.office']), 201);
     }
 
     public function update(Request $request, MaintenanceRecord $maintenance)
     {
+        if ($this->deniesOfficeAccess($request, $maintenance)) {
+            return response()->json(['message' => 'Forbidden'], 403);
+        }
+
         $validated = $request->validate([
             'taxi_id' => ['required', 'exists:taxis,id'],
             'service_date' => ['required', 'date'],
@@ -78,19 +94,29 @@ class MaintenanceController extends Controller
         }
 
         unset($validated['bill']);
-        $maintenance->update($validated);
+
+        DB::transaction(function () use ($maintenance, $validated) {
+            $maintenance->update($validated);
+
+            $taxi = Taxi::query()->lockForUpdate()->findOrFail($validated['taxi_id']);
+            if ((int) $validated['odometer_reading'] > (int) $taxi->odometer_reading) {
+                $taxi->update(['odometer_reading' => $validated['odometer_reading']]);
+            }
+        });
+
         if (isset($validated['bill_path']) && $oldBillPath) {
             Storage::disk('local')->delete($oldBillPath);
         }
 
-        $taxi = Taxi::findOrFail($validated['taxi_id']);
-        $taxi->update(['odometer_reading' => $validated['odometer_reading']]);
-
         return response()->json($maintenance->fresh()->load(['taxi', 'taxi.office']));
     }
 
-    public function downloadBill(MaintenanceRecord $maintenance)
+    public function downloadBill(Request $request, MaintenanceRecord $maintenance)
     {
+        if ($this->deniesOfficeAccess($request, $maintenance)) {
+            return response()->json(['message' => 'Forbidden'], 403);
+        }
+
         abort_if(! $maintenance->bill_path, 404);
 
         $extension = pathinfo($maintenance->bill_path, PATHINFO_EXTENSION);
@@ -99,8 +125,12 @@ class MaintenanceController extends Controller
         return Storage::disk('local')->download($maintenance->bill_path, $filename);
     }
 
-    public function destroy(MaintenanceRecord $maintenance)
+    public function destroy(Request $request, MaintenanceRecord $maintenance)
     {
+        if ($this->deniesOfficeAccess($request, $maintenance)) {
+            return response()->json(['message' => 'Forbidden'], 403);
+        }
+
         if ($maintenance->bill_path) {
             Storage::disk('local')->delete($maintenance->bill_path);
         }
@@ -108,5 +138,17 @@ class MaintenanceController extends Controller
         $maintenance->delete();
 
         return response()->json(['message' => 'Maintenance record removed']);
+    }
+
+    private function deniesOfficeAccess(Request $request, MaintenanceRecord $maintenance): bool
+    {
+        $user = $request->user();
+        if ($user?->role !== 'staff' || ! $user->office_id) {
+            return false;
+        }
+
+        $maintenance->loadMissing('taxi:id,office_id');
+
+        return (int) $maintenance->taxi?->office_id !== (int) $user->office_id;
     }
 }

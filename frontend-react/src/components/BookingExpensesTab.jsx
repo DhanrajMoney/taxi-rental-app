@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { ExpenseAPI } from "../api/client.js";
+import { downloadBlob } from "../utils/format.js";
 import { formatCurrency, formatDate } from "../utils/format.js";
 import ExpenseModal from "./ExpenseModal.jsx";
 import "../styles/expenses.css";
@@ -52,6 +53,9 @@ export default function BookingExpensesTab({ booking, canManage, onBookingUpdate
     };
   }, []);
 
+  const fallbackExpensesRef = useRef(booking?.expenses);
+  fallbackExpensesRef.current = booking?.expenses;
+
   const loadExpenses = useCallback(async (showSpinner = false) => {
     if (!booking?.id) return;
     try {
@@ -63,13 +67,13 @@ export default function BookingExpensesTab({ booking, canManage, onBookingUpdate
         setPnl(res.pnl);
       }
     } catch (err) {
-      if (isMountedRef.current && booking.expenses) {
-        setExpenses(booking.expenses);
+      if (isMountedRef.current && fallbackExpensesRef.current) {
+        setExpenses(fallbackExpensesRef.current);
       }
     } finally {
       if (isMountedRef.current) setLoading(false);
     }
-  }, [booking?.id, booking?.expenses]);
+  }, [booking?.id]);
 
   useEffect(() => {
     loadExpenses();
@@ -86,14 +90,7 @@ export default function BookingExpensesTab({ booking, canManage, onBookingUpdate
     try {
       setDownloadingId(exp.id);
       const blob = await ExpenseAPI.downloadReceipt(exp.id);
-      const blobUrl = window.URL.createObjectURL(new Blob([blob]));
-      const link = document.createElement("a");
-      link.href = blobUrl;
-      link.download = exp.receipt_original_name || `expense-${exp.id}-receipt.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.URL.revokeObjectURL(blobUrl);
+      downloadBlob(blob, exp.receipt_original_name || `expense-${exp.id}-receipt.pdf`);
     } catch (err) {
       setBanner({
         type: "error",

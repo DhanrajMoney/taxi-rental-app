@@ -17,10 +17,7 @@ class DashboardController extends Controller
         $today = now()->toDateString();
         $user = $request->user();
 
-        $officeId = $request->query('office_id');
-        if ($user?->role === 'staff' && $user->office_id) {
-            $officeId = $user->office_id;
-        }
+        $officeId = $user?->effectiveOfficeId($request->query('office_id')) ?? $request->query('office_id');
 
         $taxiQuery = Taxi::query();
         if ($officeId) {
@@ -149,25 +146,26 @@ class DashboardController extends Controller
             ->values();
 
         $maintThresholdDays = (int) ($settingsMap->get('maintenance_alert_days') ?: 30);
-        $maintQuery = MaintenanceRecord::whereNotNull('next_service_date')
-            ->where('next_service_date', '<=', now()->addDays($maintThresholdDays)->toDateString());
-        if ($officeId) {
-            $maintQuery->whereHas('taxi', fn ($q) => $q->where('office_id', $officeId));
-        }
-        $maintenanceAlerts = $maintQuery->distinct('taxi_id')->count('taxi_id');
+        $maintThresholdDate = now()->addDays($maintThresholdDays)->toDateString();
 
-        $overdueMaintQuery = MaintenanceRecord::whereNotNull('next_service_date')
-            ->where('next_service_date', '<', $today);
+        $maintStatsQuery = MaintenanceRecord::query();
         if ($officeId) {
-            $overdueMaintQuery->whereHas('taxi', fn ($q) => $q->where('office_id', $officeId));
+            $maintStatsQuery->join('taxis', 'taxis.id', '=', 'maintenance_records.taxi_id')
+                ->where('taxis.office_id', $officeId);
         }
-        $overdueMaintenance = $overdueMaintQuery->distinct('taxi_id')->count('taxi_id');
 
-        $maintExpenseMonthQuery = MaintenanceRecord::where('service_date', '>=', $startOfMonth);
-        if ($officeId) {
-            $maintExpenseMonthQuery->whereHas('taxi', fn ($q) => $q->where('office_id', $officeId));
-        }
-        $maintenanceExpenseMonth = (float) $maintExpenseMonthQuery->sum('cost');
+        $maintStats = $maintStatsQuery
+            ->selectRaw(
+                'COUNT(DISTINCT CASE WHEN maintenance_records.next_service_date IS NOT NULL AND maintenance_records.next_service_date <= ? THEN maintenance_records.taxi_id END) as alerts_count,
+                 COUNT(DISTINCT CASE WHEN maintenance_records.next_service_date IS NOT NULL AND maintenance_records.next_service_date < ? THEN maintenance_records.taxi_id END) as overdue_count,
+                 COALESCE(SUM(CASE WHEN maintenance_records.service_date >= ? THEN maintenance_records.cost ELSE 0 END), 0) as expense_month',
+                [$maintThresholdDate, $today, $startOfMonth]
+            )
+            ->first();
+
+        $maintenanceAlerts = (int) ($maintStats->alerts_count ?? 0);
+        $overdueMaintenance = (int) ($maintStats->overdue_count ?? 0);
+        $maintenanceExpenseMonth = (float) ($maintStats->expense_month ?? 0);
 
         $currencySymbol = $settingsMap->get('currency_symbol') ?: '₹';
 
@@ -193,7 +191,7 @@ class DashboardController extends Controller
                 ];
             });
 
-        $upcomingQuery = Booking::with(['taxi', 'driver', 'customer'])
+        $upcomingQuery = Booking::with(['taxi:id,reg_number,make_model,vehicle_type', 'driver:id,name,phone'])
             ->where('status', '!=', 'cancelled')
             ->where('pickup_date', '>=', $today);
         if ($officeId) {

@@ -40,6 +40,18 @@ class User extends Authenticatable implements CanResetPassword
     }
 
     /**
+     * Resolve the effective office ID for queries, enforcing staff branch isolation.
+     */
+    public function effectiveOfficeId(mixed $requestedOfficeId = null): ?int
+    {
+        if ($this->role === 'staff' && $this->office_id) {
+            return (int) $this->office_id;
+        }
+
+        return $requestedOfficeId ? (int) $requestedOfficeId : null;
+    }
+
+    /**
      * Get the attributes that should be cast.
      *
      * @return array<string, string>

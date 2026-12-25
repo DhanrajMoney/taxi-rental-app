@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo, useCallback } from "react";
+import React, { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import { DriverAPI, OfficeAPI, DriverDocumentAPI } from "../api/client.js";
 import DriverForm from "../components/DriverForm.jsx";
 import useDebouncedValue from "../hooks/useDebouncedValue.js";
@@ -141,7 +141,14 @@ export default function Drivers({ canManage = false }) {
     }
   }, []);
 
+  const driversAbortRef = useRef(null);
+  const detailAbortRef = useRef(null);
+
   const loadDrivers = useCallback(async () => {
+    driversAbortRef.current?.abort();
+    const controller = new AbortController();
+    driversAbortRef.current = controller;
+
     setLoading(true);
     setError("");
     try {
@@ -149,13 +156,15 @@ export default function Drivers({ canManage = false }) {
       if (debouncedSearch) params.search = debouncedSearch;
       if (status) params.status = status;
       if (officeFilter) params.office_id = officeFilter;
-      const res = await DriverAPI.list(params);
+      const res = await DriverAPI.list(params, { signal: controller.signal });
+      if (controller.signal.aborted) return;
       const list = res.data || res || [];
       setDrivers(list);
     } catch (err) {
+      if (controller.signal.aborted) return;
       setError(err?.response?.data?.message || "Could not load drivers. Please verify the backend connection.");
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }, [debouncedSearch, status, officeFilter]);
 
@@ -165,21 +174,28 @@ export default function Drivers({ canManage = false }) {
 
   useEffect(() => {
     loadDrivers();
+    return () => driversAbortRef.current?.abort();
   }, [loadDrivers]);
 
   // Load detailed driver info when opening drawer
   const openDetail = useCallback(async (driver) => {
+    detailAbortRef.current?.abort();
+    const controller = new AbortController();
+    detailAbortRef.current = controller;
+
     setSelectedDriver(driver);
     setSelectedDriverFull(driver);
     setAvatarImgError(false);
     setLoadingDetail(true);
     try {
-      const full = await DriverAPI.get(driver.id);
-      setSelectedDriverFull(full?.data || full);
+      const full = await DriverAPI.get(driver.id, { signal: controller.signal });
+      if (!controller.signal.aborted) {
+        setSelectedDriverFull(full?.data || full);
+      }
     } catch {
-      // Keep lightweight driver if get fails
+      // Keep lightweight driver if get fails or is aborted
     } finally {
-      setLoadingDetail(false);
+      if (!controller.signal.aborted) setLoadingDetail(false);
     }
   }, []);
 
@@ -286,16 +302,25 @@ export default function Drivers({ canManage = false }) {
     setTimeout(() => setCopiedKey(null), 2000);
   }
 
+  // Precompute compliance once per driver
+  const driverComplianceMap = useMemo(() => {
+    const map = new Map();
+    for (const d of drivers) {
+      map.set(d.id, computeDriverCompliance(d));
+    }
+    return map;
+  }, [drivers]);
+
   // Filtered drivers (including local compliance filter)
   const filteredDrivers = useMemo(() => {
+    if (!complianceFilter) return drivers;
     return drivers.filter((d) => {
-      if (!complianceFilter) return true;
-      const comp = computeDriverCompliance(d);
-      if (complianceFilter === "alert") return comp.status === "expired" || comp.status === "expiring";
-      if (complianceFilter === "ok") return comp.status === "ok";
+      const comp = driverComplianceMap.get(d.id);
+      if (complianceFilter === "alert") return comp?.status === "expired" || comp?.status === "expiring";
+      if (complianceFilter === "ok") return comp?.status === "ok";
       return true;
     });
-  }, [drivers, complianceFilter]);
+  }, [drivers, driverComplianceMap, complianceFilter]);
 
   // Metric counts
   const metrics = useMemo(() => {
@@ -310,8 +335,8 @@ export default function Drivers({ canManage = false }) {
       else if (d.status === "on_trip") onTrip++;
       else if (d.status === "on_leave") onLeave++;
 
-      const comp = computeDriverCompliance(d);
-      if (comp.status === "expired" || comp.status === "expiring") {
+      const comp = driverComplianceMap.get(d.id);
+      if (comp?.status === "expired" || comp?.status === "expiring") {
         alerts++;
       }
     });

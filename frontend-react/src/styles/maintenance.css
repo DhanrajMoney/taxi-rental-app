@@ -92,10 +92,22 @@
   gap: 16px;
   padding: 18px 20px;
   background: #ffffff;
-  border-radius: 12px;
-  border: 1px solid #e1e7ec;
+  border-radius: 14px;
+  border: 1.5px solid #e1e7ec;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03);
-  transition: transform 180ms ease, box-shadow 180ms ease;
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+  text-align: left;
+  width: 100%;
+  font: inherit;
+}
+
+button.m-kpi-card {
+  cursor: pointer;
+}
+
+.m-kpi-card.is-selected {
+  border-color: #153d4a;
+  box-shadow: 0 6px 18px rgba(21, 61, 74, 0.12);
 }
 
 .m-kpi-card:hover {
@@ -212,6 +224,16 @@
   color: #ffffff;
 }
 
+.callout-chip-clear {
+  border-color: #cbd5e1;
+  color: #475569;
+}
+
+.callout-chip-clear:hover {
+  background: #475569;
+  color: #ffffff;
+}
+
 /* 4. Controls & Filters Card */
 .maintenance-controls-card {
   background: #ffffff;
@@ -224,12 +246,42 @@
   gap: 14px;
 }
 
+.m-tabs-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid #edf2f7;
+  padding-bottom: 10px;
+}
+
 .m-tabs-row {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
-  border-bottom: 1px solid #edf2f7;
-  padding-bottom: 10px;
+}
+
+.m-view-toggle {
+  display: flex;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.m-view-toggle button {
+  padding: 6px 12px;
+  border: none;
+  background: #ffffff;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.m-view-toggle button.active {
+  background: #153d4a;
+  color: #ffffff;
 }
 
 .m-tab-btn {
@@ -594,12 +646,101 @@
   color: #475569;
 }
 
+/* Cards Grid View */
+.m-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 16px;
+  padding: 18px;
+}
+
+.m-work-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1.5px solid #e2e8f0;
+  background: #ffffff;
+  transition: transform 150ms ease, box-shadow 150ms ease;
+}
+
+.m-work-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.07);
+}
+
+.m-work-card.is-overdue {
+  border-color: #fca5a5;
+  background: #fffafa;
+}
+
+.m-work-card.is-due-soon {
+  border-color: #fcd34d;
+  background: #fffdf7;
+}
+
+.m-work-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.m-work-card-desc {
+  margin: 0;
+  font-size: 13px;
+  color: #334155;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.m-work-card-meta {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.m-work-card-meta > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.m-work-card-meta span {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #64748b;
+  font-weight: 700;
+}
+
+.m-work-card-meta strong {
+  font-size: 12px;
+  color: #153d4a;
+}
+
+.m-work-card-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #f1f5f9;
+}
+
 /* 6. Modal Dialog */
 .m-modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.65);
-  backdrop-filter: blur(4px);
+  background: rgba(11, 27, 40, 0.62);
+  backdrop-filter: blur(6px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -609,18 +750,20 @@
 
 .m-modal-card {
   background: #ffffff;
-  border-radius: 16px;
+  border-radius: 20px;
   width: 100%;
   max-width: 680px;
-  max-height: 90vh;
-  overflow-y: auto;
-  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.2);
-  animation: modalScale 200ms ease;
+  max-height: 92vh;
+  overflow: hidden;
+  box-shadow: 0 28px 60px rgba(11, 27, 40, 0.32);
+  display: flex;
+  flex-direction: column;
+  animation: modalScale 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @keyframes modalScale {
-  from { opacity: 0; transform: scale(0.96); }
-  to { opacity: 1; transform: scale(1); }
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 .m-modal-header {
@@ -628,36 +771,81 @@
   justify-content: space-between;
   align-items: flex-start;
   padding: 20px 24px;
-  border-bottom: 1px solid #edf2f7;
+  background: linear-gradient(135deg, #153d4a 0%, #1e5264 100%);
+  color: #ffffff;
+}
+
+.m-modal-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.m-modal-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  flex-shrink: 0;
+}
+
+.m-modal-eyebrow {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #93c5fd;
+  margin-bottom: 2px;
 }
 
 .m-modal-header h3 {
-  margin: 0 0 4px 0;
-  font-size: 18px;
-  color: #153d4a;
+  margin: 0 0 3px 0;
+  font-size: 19px;
+  font-weight: 800;
+  color: #ffffff;
 }
 
 .m-modal-header p {
   margin: 0;
-  font-size: 13px;
-  color: #64748b;
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.8);
 }
 
-.btn-close-modal {
-  background: transparent;
-  border: none;
-  font-size: 18px;
-  color: #94a3b8;
+.m-modal-close {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 16px;
+  color: #ffffff;
   cursor: pointer;
-  padding: 4px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
 }
 
-.btn-close-modal:hover {
-  color: #1e293b;
+.m-modal-close:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.24);
 }
 
 .m-modal-form {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  flex: 1;
+}
+
+.m-modal-body {
   padding: 20px 24px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 
 .m-form-grid {
@@ -736,7 +924,7 @@
   flex-wrap: wrap;
 }
 
-.preset-chip {
+.m-preset-chip {
   padding: 5px 10px;
   border-radius: 6px;
   border: 1px solid #cbd5e1;
@@ -748,7 +936,7 @@
   transition: all 150ms ease;
 }
 
-.preset-chip:hover {
+.m-preset-chip:hover {
   background: #e0f2fe;
   border-color: #7dd3fc;
   color: #0369a1;
@@ -799,9 +987,9 @@
   display: flex;
   justify-content: flex-end;
   gap: 12px;
-  margin-top: 24px;
   border-top: 1px solid #edf2f7;
-  padding-top: 18px;
+  padding: 14px 24px;
+  background: #f8fafc;
 }
 
 .btn-modal-cancel {

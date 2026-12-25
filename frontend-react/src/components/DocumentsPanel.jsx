@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { DriverAPI, DriverDocumentAPI, TaxiAPI, TaxiDocumentAPI } from "../api/client.js";
 import { formatDate } from "../utils/formatDate.js";
 import "../styles/documents.css";
@@ -83,7 +83,30 @@ export default function DocumentsPanel({ canManage = false, currentUser = null }
   const [selectedDriverDocName, setSelectedDriverDocName] = useState("");
   const [selectedDriverDocExpiry, setSelectedDriverDocExpiry] = useState("");
   const [selectedFile, setSelectedFile] = useState(null);
+  const [selectedFilePreviewUrl, setSelectedFilePreviewUrl] = useState(null);
   const [isDragOver, setIsDragOver] = useState(false);
+  const uploadModalTitleId = useId();
+
+  useEffect(() => {
+    if (!selectedFile || !selectedFile.type?.startsWith("image/")) {
+      setSelectedFilePreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(selectedFile);
+    setSelectedFilePreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [selectedFile]);
+
+  useEffect(() => {
+    if (!showUploadModal) return;
+    function handleKeyDown(e) {
+      if (e.key === "Escape" && !uploading) {
+        setShowUploadModal(false);
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [showUploadModal, uploading]);
 
   // Load entities
   useEffect(() => {
@@ -755,19 +778,42 @@ export default function DocumentsPanel({ canManage = false, currentUser = null }
 
       {/* Upload Document Modal */}
       {showUploadModal && canManage && (
-        <div className="upload-modal-overlay" onClick={() => !uploading && setShowUploadModal(false)}>
-          <div className="upload-modal-card" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="upload-modal-overlay"
+          onClick={() => !uploading && setShowUploadModal(false)}
+          role="presentation"
+        >
+          <div
+            className="upload-modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={uploadModalTitleId}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="upload-modal-header">
               <div className="upload-modal-title-wrap">
-                <div className="upload-modal-icon">📤</div>
+                <div className="upload-modal-icon" aria-hidden="true">
+                  {selectedType === "taxi" ? "🚖" : "🪪"}
+                </div>
                 <div>
-                  <h3>Upload {selectedType === "taxi" ? "Taxi" : "Driver"} Document</h3>
-                  <p>Attach verified records for {activeEntity?.name || activeEntity?.reg_number}</p>
+                  <div className="upload-modal-eyebrow">
+                    {selectedType === "taxi" ? "Fleet Compliance" : "Driver Compliance"}
+                  </div>
+                  <h3 id={uploadModalTitleId}>
+                    Upload {selectedType === "taxi" ? "Taxi" : "Driver"} Document
+                  </h3>
+                  <p>
+                    Attaching to{" "}
+                    <span className="upload-entity-pill">
+                      {activeEntity?.name || activeEntity?.reg_number || "Selected Profile"}
+                    </span>
+                  </p>
                 </div>
               </div>
               <button
                 type="button"
                 className="btn-close-modal"
+                aria-label="Close upload dialog"
                 onClick={() => !uploading && setShowUploadModal(false)}
                 disabled={uploading}
               >
@@ -775,125 +821,204 @@ export default function DocumentsPanel({ canManage = false, currentUser = null }
               </button>
             </div>
 
-            <form onSubmit={handleUploadSubmit}>
+            <form onSubmit={handleUploadSubmit} className="upload-modal-form">
               <div className="upload-modal-body">
+                {error && (
+                  <div className="upload-inline-error" role="alert">
+                    <span aria-hidden="true">⚠️</span>
+                    <span>{error}</span>
+                  </div>
+                )}
+
                 {selectedType === "driver" ? (
                   <>
-                    <div>
-                      <span className="category-selection-label">Select Document Category</span>
+                    <div className="upload-section">
+                      <span className="category-selection-label">1. Document Category</span>
                       <div className="category-chips-grid">
-                        {DRIVER_CATEGORIES.map((cat) => (
-                          <button
-                            key={cat.key}
-                            type="button"
-                            className={`category-chip-btn ${selectedDriverDocType === cat.key ? "active" : ""}`}
-                            onClick={() => handleCategoryClick(cat.key)}
-                          >
-                            <span className="category-chip-icon">{cat.icon}</span>
-                            <span className="category-chip-title">{cat.label}</span>
-                            <span className="category-chip-sub">{cat.desc}</span>
-                          </button>
-                        ))}
+                        {DRIVER_CATEGORIES.map((cat) => {
+                          const isActive = selectedDriverDocType === cat.key;
+                          return (
+                            <button
+                              key={cat.key}
+                              type="button"
+                              className={`category-chip-btn ${isActive ? "active" : ""}`}
+                              onClick={() => handleCategoryClick(cat.key)}
+                              aria-pressed={isActive}
+                            >
+                              <div className="category-chip-top">
+                                <span className="category-chip-icon" aria-hidden="true">{cat.icon}</span>
+                                {isActive && <span className="category-chip-check" aria-hidden="true">✓</span>}
+                              </div>
+                              <span className="category-chip-title">{cat.label}</span>
+                              <span className="category-chip-sub">{cat.desc}</span>
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
 
-                    <div className="form-field-group">
-                      <label>Document Title</label>
-                      <input
-                        required
-                        type="text"
-                        placeholder="e.g. Commercial Driving License"
-                        value={selectedDriverDocName}
-                        onChange={(e) => setSelectedDriverDocName(e.target.value)}
-                      />
-                    </div>
+                    <div className="upload-meta-grid">
+                      <div className="form-field-group">
+                        <label htmlFor="doc-title-input">2. Document Title</label>
+                        <input
+                          id="doc-title-input"
+                          required
+                          type="text"
+                          placeholder="e.g. Commercial Driving License"
+                          value={selectedDriverDocName}
+                          onChange={(e) => setSelectedDriverDocName(e.target.value)}
+                        />
+                      </div>
 
-                    <div className="form-field-group">
-                      <label>Document Expiry Date</label>
-                      <input
-                        type="date"
-                        value={selectedDriverDocExpiry}
-                        onChange={(e) => setSelectedDriverDocExpiry(e.target.value)}
-                      />
-                      <div className="date-presets-strip">
-                        <span>Quick Presets:</span>
-                        <button type="button" className="preset-chip" onClick={() => setExpiryPreset(1)}>+1 Year</button>
-                        <button type="button" className="preset-chip" onClick={() => setExpiryPreset(2)}>+2 Years</button>
-                        <button type="button" className="preset-chip" onClick={() => setExpiryPreset(3)}>+3 Years</button>
-                        <button type="button" className="preset-chip" onClick={() => setExpiryPreset(5)}>+5 Years</button>
+                      <div className="form-field-group">
+                        <label htmlFor="doc-expiry-input">3. Expiry Date (Optional)</label>
+                        <input
+                          id="doc-expiry-input"
+                          type="date"
+                          value={selectedDriverDocExpiry}
+                          onChange={(e) => setSelectedDriverDocExpiry(e.target.value)}
+                        />
+                        <div className="date-presets-strip">
+                          <span>Quick set:</span>
+                          {[1, 2, 3, 5].map((yr) => (
+                            <button
+                              key={yr}
+                              type="button"
+                              className="preset-chip"
+                              onClick={() => setExpiryPreset(yr)}
+                            >
+                              +{yr}Y
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     </div>
                   </>
                 ) : (
-                  <div className="form-field-group">
-                    <label>Taxi Document Type</label>
-                    <select
-                      value={selectedTaxiDocumentType}
-                      onChange={(e) => setSelectedTaxiDocumentType(e.target.value)}
-                    >
-                      <option value="insurance">🛡️ Insurance Policy</option>
-                      <option value="rc">📄 RC (Registration Certificate)</option>
-                    </select>
+                  <div className="upload-section">
+                    <span className="category-selection-label">1. Taxi Document Type</span>
+                    <div className="taxi-doc-type-grid">
+                      {[
+                        { key: "insurance", icon: "🛡️", title: "Insurance Policy", desc: "Vehicle coverage & liability certificate" },
+                        { key: "rc", icon: "📄", title: "RC (Registration Certificate)", desc: "Official vehicle registration record" },
+                      ].map((opt) => {
+                        const isActive = selectedTaxiDocumentType === opt.key;
+                        return (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            className={`category-chip-btn ${isActive ? "active" : ""}`}
+                            onClick={() => setSelectedTaxiDocumentType(opt.key)}
+                            aria-pressed={isActive}
+                          >
+                            <div className="category-chip-top">
+                              <span className="category-chip-icon" aria-hidden="true">{opt.icon}</span>
+                              {isActive && <span className="category-chip-check" aria-hidden="true">✓</span>}
+                            </div>
+                            <span className="category-chip-title">{opt.title}</span>
+                            <span className="category-chip-sub">{opt.desc}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
 
-                {/* Drag and Drop Zone */}
-                <div
-                  className={`dropzone-box ${isDragOver ? "dragover" : ""}`}
-                  onDragOver={(e) => { e.preventDefault(); setIsDragOver(true); }}
-                  onDragLeave={() => setIsDragOver(false)}
-                  onDrop={handleFileDrop}
-                >
-                  <input
-                    type="file"
-                    accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-                    onChange={(e) => {
-                      if (e.target.files?.[0]) setSelectedFile(e.target.files[0]);
-                    }}
-                    required={!selectedFile}
-                  />
-                  <div className="dropzone-icon">📎</div>
-                  <strong>Drag &amp; drop file here, or click to browse</strong>
-                  <span>Supports PDF, JPG, PNG files up to 10 MB</span>
-                </div>
+                {/* File Attachment Section */}
+                <div className="upload-section">
+                  <span className="category-selection-label">
+                    {selectedType === "driver" ? "4. Attach File" : "2. Attach File"}
+                  </span>
 
-                {/* Selected File Card */}
-                {selectedFile && (
-                  <div className="selected-file-preview">
-                    <div className="selected-file-info">
-                      <span className="file-icon">{getFileBadge(selectedFile.name).icon}</span>
-                      <div>
-                        <strong>{selectedFile.name}</strong>
-                        <small>{formatBytes(selectedFile.size)} • Ready to upload</small>
+                  {!selectedFile ? (
+                    <div
+                      className={`dropzone-box ${isDragOver ? "dragover" : ""}`}
+                      onDragOver={(e) => { e.preventDefault(); setIsDragOver(true); }}
+                      onDragLeave={() => setIsDragOver(false)}
+                      onDrop={handleFileDrop}
+                    >
+                      <input
+                        type="file"
+                        accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                        aria-label="Choose document file to upload"
+                        onChange={(e) => {
+                          if (e.target.files?.[0]) setSelectedFile(e.target.files[0]);
+                        }}
+                        required
+                      />
+                      <div className="dropzone-icon-ring" aria-hidden="true">📎</div>
+                      <strong>Drag &amp; drop file here, or <span className="dropzone-browse">browse</span></strong>
+                      <div className="dropzone-badges">
+                        <span>PDF</span>
+                        <span>JPG</span>
+                        <span>PNG</span>
+                        <span>Max 10 MB</span>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      className="btn-remove-file"
-                      onClick={() => setSelectedFile(null)}
-                    >
-                      ✕ Remove
-                    </button>
-                  </div>
-                )}
+                  ) : (
+                    <div className="selected-file-preview">
+                      <div className="selected-file-info">
+                        {selectedFilePreviewUrl ? (
+                          <img
+                            src={selectedFilePreviewUrl}
+                            alt="Selected document preview"
+                            className="selected-file-thumb"
+                          />
+                        ) : (
+                          <div className="selected-file-badge" aria-hidden="true">
+                            {getFileBadge(selectedFile.name).icon}
+                          </div>
+                        )}
+                        <div className="selected-file-meta">
+                          <strong title={selectedFile.name}>{selectedFile.name}</strong>
+                          <small>
+                            {getFileBadge(selectedFile.name).ext} • {formatBytes(selectedFile.size)} • Ready to upload
+                          </small>
+                        </div>
+                      </div>
+                      <div className="selected-file-actions">
+                        <label className="btn-replace-file">
+                          Replace
+                          <input
+                            type="file"
+                            accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                            onChange={(e) => {
+                              if (e.target.files?.[0]) setSelectedFile(e.target.files[0]);
+                            }}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          className="btn-remove-file"
+                          onClick={() => setSelectedFile(null)}
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div className="upload-modal-footer">
-                <button
-                  type="button"
-                  className="btn-modal-cancel"
-                  onClick={() => setShowUploadModal(false)}
-                  disabled={uploading}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="btn-modal-submit"
-                  disabled={uploading || !selectedFile}
-                >
-                  {uploading ? "Uploading Document…" : "💾 Save & Upload Document"}
-                </button>
+                <span className="upload-footer-hint">Encrypted &amp; stored in compliance vault</span>
+                <div className="upload-footer-actions">
+                  <button
+                    type="button"
+                    className="btn-modal-cancel"
+                    onClick={() => setShowUploadModal(false)}
+                    disabled={uploading}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn-modal-submit"
+                    disabled={uploading || !selectedFile}
+                  >
+                    {uploading ? "Uploading…" : "Save & Upload"}
+                  </button>
+                </div>
               </div>
             </form>
           </div>

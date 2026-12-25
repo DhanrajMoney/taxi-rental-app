@@ -60,23 +60,28 @@ class BookingController extends Controller
             ? $request->query('date_field')
             : 'pickup_date';
 
+        $isTimestampField = $dateField === 'created_at';
+
         if ($date = $request->query('date')) {
-            $query->whereDate($dateField, $date);
+            $isTimestampField ? $query->whereDate($dateField, $date) : $query->where($dateField, $date);
         }
 
         if ($startDate = $request->query('start_date') ?: $request->query('from_date')) {
-            $query->whereDate($dateField, '>=', $startDate);
+            $isTimestampField ? $query->whereDate($dateField, '>=', $startDate) : $query->where($dateField, '>=', $startDate);
         }
 
         if ($endDate = $request->query('end_date') ?: $request->query('to_date')) {
-            $query->whereDate($dateField, '<=', $endDate);
+            $isTimestampField ? $query->whereDate($dateField, '<=', $endDate) : $query->where($dateField, '<=', $endDate);
         }
 
         if ($datePreset = $request->query('date_preset')) {
             $today = Carbon::today();
+            $applySingleDate = fn ($target) => $isTimestampField
+                ? $query->whereDate($dateField, $target)
+                : $query->where($dateField, $target->toDateString());
             match ($datePreset) {
-                'today' => $query->whereDate($dateField, $today),
-                'tomorrow' => $query->whereDate($dateField, $today->copy()->addDay()),
+                'today' => $applySingleDate($today),
+                'tomorrow' => $applySingleDate($today->copy()->addDay()),
                 'next_7_days' => $query->whereBetween($dateField, [$today->toDateString(), $today->copy()->addDays(7)->toDateString()]),
                 'next_30_days' => $query->whereBetween($dateField, [$today->toDateString(), $today->copy()->addDays(30)->toDateString()]),
                 'past_7_days' => $query->whereBetween($dateField, [$today->copy()->subDays(7)->toDateString(), $today->toDateString()]),
@@ -87,8 +92,10 @@ class BookingController extends Controller
             };
         }
 
+        $perPage = min(max($request->integer('per_page', 15), 1), 100);
+
         return response()->json(
-            $query->orderBy('pickup_date')->orderByDesc('created_at')->paginate($request->integer('per_page', 15))
+            $query->orderBy('pickup_date')->orderByDesc('created_at')->paginate($perPage)
         );
     }
 
@@ -186,18 +193,20 @@ class BookingController extends Controller
                 : $logEntry;
         }
 
-        $booking->update($updateData);
-
         $notificationMsg = "Booking #{$booking->id} for {$booking->customer_name} has been cancelled.";
         if ($reason) {
             $notificationMsg .= " Reason: {$reason}.";
         }
 
-        Notification::create([
-            'type' => 'booking_status',
-            'title' => 'Booking Cancelled',
-            'message' => $notificationMsg,
-        ]);
+        DB::transaction(function () use ($booking, $updateData, $notificationMsg) {
+            $booking->update($updateData);
+
+            Notification::create([
+                'type' => 'booking_status',
+                'title' => 'Booking Cancelled',
+                'message' => $notificationMsg,
+            ]);
+        });
 
         return response()->json(['message' => 'Booking cancelled']);
     }

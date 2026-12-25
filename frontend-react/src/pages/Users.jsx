@@ -2,17 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { DriverAPI, OfficeAPI, UserAPI } from "../api/client.js";
 import UserForm from "../components/UserForm.jsx";
 import useDebouncedValue from "../hooks/useDebouncedValue.js";
+import { getInitials } from "../utils/format.js";
 import { formatDate } from "../utils/formatDate.js";
 import "../styles/users.css";
-
-function getInitials(name = "") {
-  return name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() || "")
-    .join("") || "U";
-}
 
 export default function Users({ canManage = false, currentUser = null }) {
   const [users, setUsers] = useState([]);
@@ -50,23 +42,44 @@ export default function Users({ canManage = false, currentUser = null }) {
     return new Set(users.map((u) => u.driver_id).filter(Boolean));
   }, [users]);
 
+  // Fetch reference lists (drivers & offices) once on mount instead of every filter/page change
+  useEffect(() => {
+    if (!canManage) return;
+    const controller = new AbortController();
+    Promise.all([
+      DriverAPI.list({ per_page: 100 }, { signal: controller.signal }).catch(() => ({ data: [] })),
+      OfficeAPI.list(undefined, { signal: controller.signal }).catch(() => []),
+    ]).then(([driverResult, officeResult]) => {
+      if (controller.signal.aborted) return;
+      setDrivers(driverResult?.data ?? driverResult ?? []);
+      setOffices(Array.isArray(officeResult) ? officeResult : (officeResult?.data || []));
+    });
+    return () => controller.abort();
+  }, [canManage]);
+
+  const loadAbortRef = useRef(null);
+
   const load = useCallback(async () => {
     if (!canManage) return;
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+
     setLoading(true);
     setError("");
 
     try {
-      const [userResult, driverResult, officeResult] = await Promise.all([
-        UserAPI.list({
+      const userResult = await UserAPI.list(
+        {
           search: debouncedSearch,
           role: role || undefined,
           office_id: officeId || undefined,
           page,
           per_page: 15,
-        }),
-        DriverAPI.list({ per_page: 100 }).catch(() => ({ data: [] })),
-        OfficeAPI.list().catch(() => []),
-      ]);
+        },
+        { signal: controller.signal },
+      );
+      if (controller.signal.aborted) return;
 
       const nextUsers = userResult?.data ?? [];
       setUsers(nextUsers);
@@ -85,19 +98,18 @@ export default function Users({ canManage = false, currentUser = null }) {
           total_users: userResult?.total || nextUsers.length,
         }));
       }
-
-      setDrivers(driverResult?.data ?? driverResult ?? []);
-      setOffices(Array.isArray(officeResult) ? officeResult : (officeResult?.data || []));
-    } catch {
+    } catch (err) {
+      if (controller.signal.aborted) return;
       setError("Couldn't load users. Check the Laravel backend and admin permissions.");
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }, [canManage, debouncedSearch, role, officeId, page]);
 
   useEffect(() => {
     if (!canManage) return;
     load();
+    return () => loadAbortRef.current?.abort();
   }, [load, canManage]);
 
   const closeDetail = useCallback(() => {

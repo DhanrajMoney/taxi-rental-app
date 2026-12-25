@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useState } from "react";
+import React, { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { AuthAPI, hasAuthToken } from "./api/client.js";
 import Login from "./components/Login.jsx";
 import NotificationDropdown from "./components/NotificationDropdown.jsx";
@@ -10,6 +10,7 @@ const Drivers = lazy(() => import("./pages/Drivers.jsx"));
 const Users = lazy(() => import("./pages/Users.jsx"));
 const Maintenance = lazy(() => import("./pages/Maintenance.jsx"));
 const Bookings = lazy(() => import("./pages/Bookings.jsx"));
+const DriverWorkspace = lazy(() => import("./pages/DriverWorkspace.jsx"));
 const Reports = lazy(() => import("./pages/Reports.jsx"));
 const Offices = lazy(() => import("./pages/Offices.jsx"));
 const ImportData = lazy(() => import("./pages/ImportData.jsx"));
@@ -195,23 +196,37 @@ export default function App() {
 
   const role = user?.role || "staff";
   const isAdmin = role === "admin";
-  const isStaff = role === "staff";
   const isDriver = role === "driver";
-  const canManage = isAdmin || isStaff;
+  const canManage = isAdmin || role === "staff";
   const activePage = pageMeta[tab] ?? pageMeta.overview;
 
   useEffect(() => {
+    const controller = new AbortController();
     if (!hasAuthToken()) {
       setCheckingAuth(false);
-      return;
+    } else {
+      AuthAPI.me({ signal: controller.signal })
+        .then(setUser)
+        .catch(() => {
+          if (!controller.signal.aborted) setUser(null);
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setCheckingAuth(false);
+        });
     }
 
-    AuthAPI.me()
-      .then(setUser)
-      .finally(() => setCheckingAuth(false));
+    const handleUnauthorized = () => {
+      setUser(null);
+      setTab("overview");
+    };
+    window.addEventListener("ridedesk:unauthorized", handleUnauthorized);
+    return () => {
+      controller.abort();
+      window.removeEventListener("ridedesk:unauthorized", handleUnauthorized);
+    };
   }, []);
 
-  const navSections = [
+  const navSections = useMemo(() => [
     {
       title: "Fleet Operations",
       items: [
@@ -233,9 +248,9 @@ export default function App() {
         { id: "settings", label: "Settings", icon: "settings", visible: isAdmin },
       ],
     },
-  ];
+  ], [isDriver, isAdmin]);
 
-  const allNavItems = navSections.flatMap((s) => s.items);
+  const allNavItems = useMemo(() => navSections.flatMap((s) => s.items), [navSections]);
 
   useEffect(() => {
     if (!user) return;
@@ -356,7 +371,7 @@ export default function App() {
             {tab === "overview" && !isDriver
               ? <DashboardOverview onNavigate={setTab} currentUser={user} />
               : tab === "bookings"
-                ? <Bookings canManage={canManage} />
+                ? (isDriver ? <DriverWorkspace currentUser={user} onNavigate={setTab} /> : <Bookings canManage={canManage} />)
                 : tab === "taxis" && !isDriver
                   ? <Taxis canManage={canManage} />
                   : tab === "drivers" && !isDriver
@@ -375,7 +390,9 @@ export default function App() {
                                 ? <ImportData />
                                 : tab === "settings" && isAdmin
                                   ? <Settings />
-                                  : <DashboardOverview onNavigate={setTab} currentUser={user} />}
+                                  : isDriver
+                                    ? <DriverWorkspace currentUser={user} onNavigate={setTab} />
+                                    : <DashboardOverview onNavigate={setTab} currentUser={user} />}
           </Suspense>
         </main>
 

@@ -8,10 +8,24 @@ export default function NotificationDropdown() {
   const [notifications, setNotifications] = useState([]);
   const containerRef = useRef(null);
 
+  const abortRef = useRef(null);
+
   useEffect(() => {
     fetchNotifications();
-    const interval = setInterval(fetchNotifications, 30000); // refresh every 30s
-    return () => clearInterval(interval);
+    const interval = setInterval(() => {
+      if (typeof document === "undefined" || !document.hidden) {
+        fetchNotifications();
+      }
+    }, 30000);
+    const handleVisibility = () => {
+      if (!document.hidden) fetchNotifications();
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      abortRef.current?.abort();
+    };
   }, []);
 
   useEffect(() => {
@@ -30,7 +44,10 @@ export default function NotificationDropdown() {
   }, [open]);
 
   function fetchNotifications() {
-    NotificationAPI.list()
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    NotificationAPI.list({ signal: controller.signal })
       .then((data) => {
         setUnreadCount(data.unread_count || 0);
         setNotifications(data.notifications || []);

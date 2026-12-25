@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreDriverRequest;
 use App\Models\Driver;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 
 class DriverController extends Controller
 {
@@ -62,25 +63,39 @@ class DriverController extends Controller
     }
 
     // GET /api/drivers/{driver}
-    public function show(Driver $driver)
+    public function show(Request $request, Driver $driver)
     {
+        if ($this->deniesOfficeAccess($request, $driver)) {
+            return response()->json(['message' => 'Forbidden'], 403);
+        }
+
         return response()->json($driver->load([
             'taxi',
             'office',
             'documents',
-            'bookings' => fn ($q) => $q->latest('pickup_date')->take(5)->with('taxi'),
+            'bookings' => fn ($q) => $q->latest('pickup_date')->take(5)->with(['taxi', 'expenses']),
         ]));
     }
 
     // PUT /api/drivers/{driver}
     public function update(StoreDriverRequest $request, Driver $driver)
     {
+        if ($this->deniesOfficeAccess($request, $driver)) {
+            return response()->json(['message' => 'Forbidden'], 403);
+        }
+
         $data = $request->validated();
 
         if ($request->hasFile('photo')) {
+            if ($driver->photo_path) {
+                Storage::disk('public')->delete($driver->photo_path);
+            }
             $data['photo_path'] = $request->file('photo')->store('drivers/photos', 'public');
         }
         if ($request->hasFile('document')) {
+            if ($driver->document_path) {
+                Storage::disk('public')->delete($driver->document_path);
+            }
             $data['document_path'] = $request->file('document')->store('drivers/documents', 'public');
         }
 
@@ -90,10 +105,23 @@ class DriverController extends Controller
     }
 
     // DELETE /api/drivers/{driver}  (soft delete)
-    public function destroy(Driver $driver)
+    public function destroy(Request $request, Driver $driver)
     {
+        if ($this->deniesOfficeAccess($request, $driver)) {
+            return response()->json(['message' => 'Forbidden'], 403);
+        }
+
         $driver->delete();
 
         return response()->json(['message' => 'Driver removed'], 200);
+    }
+
+    private function deniesOfficeAccess(Request $request, Driver $driver): bool
+    {
+        $user = $request->user();
+
+        return $user?->role === 'staff'
+            && $user->office_id
+            && (int) $driver->office_id !== (int) $user->office_id;
     }
 }

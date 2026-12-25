@@ -1,5 +1,7 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { MaintenanceAPI, OfficeAPI, SettingAPI, TaxiAPI } from "../api/client.js";
+import useDebouncedValue from "../hooks/useDebouncedValue.js";
+import { downloadBlob, extractApiError } from "../utils/format.js";
 import { formatDate } from "../utils/formatDate.js";
 import "../styles/maintenance.css";
 
@@ -34,6 +36,8 @@ export default function Maintenance({ canManage = false }) {
   const [selectedOffice, setSelectedOffice] = useState("all");
   const [statusTab, setStatusTab] = useState("all"); // all, due_soon, overdue, with_bill
   const [searchQuery, setSearchQuery] = useState("");
+  const debouncedSearch = useDebouncedValue(searchQuery);
+  const [viewMode, setViewMode] = useState("table"); // "table" | "cards"
 
   // Modal Form State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -41,6 +45,8 @@ export default function Maintenance({ canManage = false }) {
   const [billFile, setBillFile] = useState(null);
   const [billInputKey, setBillInputKey] = useState(0);
   const [editingRecord, setEditingRecord] = useState(null);
+  const modalTitleId = useId();
+  const loadAbortRef = useRef(null);
 
   // Status & Feedback
   const [error, setError] = useState("");
@@ -50,16 +56,24 @@ export default function Maintenance({ canManage = false }) {
   const [downloadingId, setDownloadingId] = useState(null);
 
   // Load Records from Backend
-  async function load(targetPage = page) {
+  const load = useCallback(async (targetPage = page) => {
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+
     setLoading(true);
     setError("");
 
     try {
-      const response = await MaintenanceAPI.list({
-        taxi_id: selectedTaxi === "all" ? undefined : selectedTaxi,
-        office_id: selectedOffice === "all" ? undefined : selectedOffice,
-        page: targetPage,
-      });
+      const response = await MaintenanceAPI.list(
+        {
+          taxi_id: selectedTaxi === "all" ? undefined : selectedTaxi,
+          office_id: selectedOffice === "all" ? undefined : selectedOffice,
+          page: targetPage,
+        },
+        { signal: controller.signal },
+      );
+      if (controller.signal.aborted) return;
 
       if (targetPage > response.last_page && response.last_page > 0) {
         setPage(response.last_page);
@@ -73,16 +87,31 @@ export default function Maintenance({ canManage = false }) {
         total: response.total || 0,
       });
     } catch (requestError) {
+      if (controller.signal.aborted) return;
       setError("Could not load maintenance records. Is the Laravel API running?");
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
-  }
+  }, [page, selectedTaxi, selectedOffice]);
 
   useEffect(() => {
     load(page);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, selectedTaxi, selectedOffice]);
+    return () => loadAbortRef.current?.abort();
+  }, [load, page]);
+
+  // Close modal on Escape
+  useEffect(() => {
+    if (!isModalOpen) return;
+    function handleKeyDown(e) {
+      if (e.key === "Escape" && !saving) {
+        setIsModalOpen(false);
+        setEditingRecord(null);
+        setBillFile(null);
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isModalOpen, saving]);
 
   // Load Taxis, Offices, Settings
   useEffect(() => {
@@ -136,41 +165,40 @@ export default function Maintenance({ canManage = false }) {
     return { type: "scheduled", label: `In ${diffDays}d`, days: diffDays };
   };
 
-  // KPI Metrics
-  const dueSoonRecords = useMemo(() => {
-    return records.filter((r) => {
+  // Single-pass KPI Metrics
+  const { dueSoonRecords, overdueRecords, withBillCount, totalPageSpend, avgCostPerService } = useMemo(() => {
+    const dueSoon = [];
+    const overdue = [];
+    let withBill = 0;
+    let spend = 0;
+
+    for (const r of records) {
       const status = getServiceStatus(r.next_service_date);
-      return status.type === "due_soon";
-    });
+      if (status.type === "due_soon") dueSoon.push(r);
+      else if (status.type === "overdue") overdue.push(r);
+      if (r.bill_path) withBill++;
+      spend += Number(r.cost || 0);
+    }
+
+    return {
+      dueSoonRecords: dueSoon,
+      overdueRecords: overdue,
+      withBillCount: withBill,
+      totalPageSpend: spend,
+      avgCostPerService: records.length ? spend / records.length : 0,
+    };
   }, [records]);
 
-  const overdueRecords = useMemo(() => {
-    return records.filter((r) => {
-      const status = getServiceStatus(r.next_service_date);
-      return status.type === "overdue";
-    });
-  }, [records]);
-
-  const totalPageSpend = useMemo(() => {
-    return records.reduce((sum, r) => sum + Number(r.cost || 0), 0);
-  }, [records]);
-
-  const avgCostPerService = useMemo(() => {
-    return records.length ? totalPageSpend / records.length : 0;
-  }, [records, totalPageSpend]);
-
-  // Client-side Filtered Records for Active Tab & Search
+  // Client-side Filtered Records for Active Tab & Debounced Search
   const filteredRecords = useMemo(() => {
+    const q = debouncedSearch.trim().toLowerCase();
     return records.filter((record) => {
-      // Tab Filter
       const serviceStatus = getServiceStatus(record.next_service_date);
       if (statusTab === "due_soon" && serviceStatus.type !== "due_soon") return false;
       if (statusTab === "overdue" && serviceStatus.type !== "overdue") return false;
       if (statusTab === "with_bill" && !record.bill_path) return false;
 
-      // Text Search
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
+      if (q) {
         const matchTaxi = record.taxi?.reg_number?.toLowerCase().includes(q) || record.taxi?.make_model?.toLowerCase().includes(q);
         const matchDesc = record.description?.toLowerCase().includes(q);
         const matchDate = record.service_date?.includes(q) || record.next_service_date?.includes(q);
@@ -180,7 +208,7 @@ export default function Maintenance({ canManage = false }) {
 
       return true;
     });
-  }, [records, statusTab, searchQuery]);
+  }, [records, statusTab, debouncedSearch]);
 
   // Modal Open/Close Helpers
   function openAddModal() {
@@ -288,7 +316,7 @@ export default function Maintenance({ canManage = false }) {
       closeModal();
       await load(page);
     } catch (requestError) {
-      setError(requestError?.response?.data?.message || "Failed to save the maintenance record.");
+      setError(extractApiError(requestError, "Failed to save the maintenance record."));
     } finally {
       setSaving(false);
     }
@@ -305,7 +333,7 @@ export default function Maintenance({ canManage = false }) {
       setSuccessMsg("Maintenance record deleted.");
       await load(page);
     } catch (requestError) {
-      setError(requestError?.response?.data?.message || "Failed to remove maintenance record.");
+      setError(extractApiError(requestError, "Failed to remove maintenance record."));
     }
   }
 
@@ -314,15 +342,8 @@ export default function Maintenance({ canManage = false }) {
     setDownloadingId(record.id);
     try {
       const bill = await MaintenanceAPI.downloadBill(record.id);
-      const url = URL.createObjectURL(bill);
-      const link = document.createElement("a");
-      link.href = url;
       const extension = record.bill_path ? record.bill_path.split(".").pop() : "pdf";
-      link.download = `maintenance-${record.taxi?.reg_number || record.id}-bill.${extension}`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      downloadBlob(bill, `maintenance-${record.taxi?.reg_number || record.id}-bill.${extension}`);
     } catch (requestError) {
       setError("Could not download invoice file for this record.");
     } finally {
@@ -355,35 +376,47 @@ export default function Maintenance({ canManage = false }) {
 
       {/* 2. Fleet Health KPI Summary Cards */}
       <section className="maintenance-kpi-grid" aria-label="Maintenance KPI overview">
-        <div className="m-kpi-card total-card">
-          <div className="m-kpi-icon">📋</div>
+        <button
+          type="button"
+          className={`m-kpi-card total-card ${statusTab === "all" ? "is-selected" : ""}`}
+          onClick={() => setStatusTab("all")}
+        >
+          <div className="m-kpi-icon" aria-hidden="true">📋</div>
           <div className="m-kpi-body">
             <span className="m-kpi-label">Total Work Orders</span>
             <strong className="m-kpi-val">{pagination.total}</strong>
             <small className="m-kpi-sub">Logged vehicle services</small>
           </div>
-        </div>
+        </button>
 
-        <div className={`m-kpi-card due-card ${dueSoonRecords.length > 0 ? "has-alert" : ""}`}>
-          <div className="m-kpi-icon">⏳</div>
+        <button
+          type="button"
+          className={`m-kpi-card due-card ${dueSoonRecords.length > 0 ? "has-alert" : ""} ${statusTab === "due_soon" ? "is-selected" : ""}`}
+          onClick={() => setStatusTab(statusTab === "due_soon" ? "all" : "due_soon")}
+        >
+          <div className="m-kpi-icon" aria-hidden="true">⏳</div>
           <div className="m-kpi-body">
             <span className="m-kpi-label">Due within 30 Days</span>
             <strong className="m-kpi-val">{dueSoonRecords.length}</strong>
             <small className="m-kpi-sub">Upcoming scheduled services</small>
           </div>
-        </div>
+        </button>
 
-        <div className={`m-kpi-card overdue-card ${overdueRecords.length > 0 ? "has-danger" : ""}`}>
-          <div className="m-kpi-icon">⚠️</div>
+        <button
+          type="button"
+          className={`m-kpi-card overdue-card ${overdueRecords.length > 0 ? "has-danger" : ""} ${statusTab === "overdue" ? "is-selected" : ""}`}
+          onClick={() => setStatusTab(statusTab === "overdue" ? "all" : "overdue")}
+        >
+          <div className="m-kpi-icon" aria-hidden="true">⚠️</div>
           <div className="m-kpi-body">
             <span className="m-kpi-label">Overdue Checkups</span>
             <strong className="m-kpi-val">{overdueRecords.length}</strong>
             <small className="m-kpi-sub">Require immediate garage visit</small>
           </div>
-        </div>
+        </button>
 
         <div className="m-kpi-card spend-card">
-          <div className="m-kpi-icon">💳</div>
+          <div className="m-kpi-icon" aria-hidden="true">💳</div>
           <div className="m-kpi-body">
             <span className="m-kpi-label">Page Service Spend</span>
             <strong className="m-kpi-val">{formatMoney(totalPageSpend)}</strong>
@@ -395,12 +428,12 @@ export default function Maintenance({ canManage = false }) {
       {/* 3. Overdue / Due Soon Alert Banner */}
       {(dueSoonRecords.length > 0 || overdueRecords.length > 0) && (
         <div className="maintenance-status-callout">
-          <div className="callout-icon">🚨</div>
+          <div className="callout-icon" aria-hidden="true">🚨</div>
           <div className="callout-content">
             <h4>Attention Required: Upcoming Fleet Checkups</h4>
             <p>
-              {overdueRecords.length > 0 && `${overdueRecords.length} vehicles have passed their scheduled check date. `}
-              {dueSoonRecords.length > 0 && `${dueSoonRecords.length} vehicles are due for routine servicing in the next 30 days.`}
+              {overdueRecords.length > 0 && `${overdueRecords.length} vehicle${overdueRecords.length === 1 ? "" : "s"} passed scheduled check date. `}
+              {dueSoonRecords.length > 0 && `${dueSoonRecords.length} vehicle${dueSoonRecords.length === 1 ? "" : "s"} due within 30 days.`}
             </p>
             <div className="callout-badges">
               {[...overdueRecords, ...dueSoonRecords].slice(0, 6).map((rec) => (
@@ -408,53 +441,95 @@ export default function Maintenance({ canManage = false }) {
                   key={rec.id}
                   type="button"
                   className="callout-chip"
-                  onClick={() => setSelectedTaxi(String(rec.taxi_id))}
+                  onClick={() => {
+                    setSelectedTaxi(String(rec.taxi_id));
+                    setPage(1);
+                  }}
                   title="Filter to this taxi"
                 >
                   {rec.taxi?.reg_number || "Taxi"} • {rec.next_service_date ? formatDate(rec.next_service_date) : "Due"}
                 </button>
               ))}
+              {selectedTaxi !== "all" && (
+                <button
+                  type="button"
+                  className="callout-chip callout-chip-clear"
+                  onClick={() => {
+                    setSelectedTaxi("all");
+                    setPage(1);
+                  }}
+                >
+                  ✕ Clear taxi filter
+                </button>
+              )}
             </div>
           </div>
         </div>
       )}
 
       {/* Feedback Messages */}
-      {error && <div className="maintenance-alert-banner alert-error">{error}</div>}
-      {successMsg && <div className="maintenance-alert-banner alert-success">{successMsg}</div>}
+      {error && !isModalOpen && <div className="maintenance-alert-banner alert-error" role="alert">⚠️ {error}</div>}
+      {successMsg && <div className="maintenance-alert-banner alert-success" role="status">✅ {successMsg}</div>}
 
       {/* 4. Controls & Filters Toolbar */}
       <div className="maintenance-controls-card">
-        {/* Navigation Tabs */}
-        <div className="m-tabs-row" role="tablist">
-          <button
-            type="button"
-            className={`m-tab-btn ${statusTab === "all" ? "active" : ""}`}
-            onClick={() => setStatusTab("all")}
-          >
-            All Logs ({pagination.total})
-          </button>
-          <button
-            type="button"
-            className={`m-tab-btn ${statusTab === "due_soon" ? "active" : ""}`}
-            onClick={() => setStatusTab("due_soon")}
-          >
-            Due Soon ({dueSoonRecords.length})
-          </button>
-          <button
-            type="button"
-            className={`m-tab-btn ${statusTab === "overdue" ? "active" : ""}`}
-            onClick={() => setStatusTab("overdue")}
-          >
-            Overdue ({overdueRecords.length})
-          </button>
-          <button
-            type="button"
-            className={`m-tab-btn ${statusTab === "with_bill" ? "active" : ""}`}
-            onClick={() => setStatusTab("with_bill")}
-          >
-            Receipts on File
-          </button>
+        {/* Navigation Tabs & View Toggle */}
+        <div className="m-tabs-header">
+          <div className="m-tabs-row" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={statusTab === "all"}
+              className={`m-tab-btn ${statusTab === "all" ? "active" : ""}`}
+              onClick={() => setStatusTab("all")}
+            >
+              All Logs ({pagination.total})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={statusTab === "due_soon"}
+              className={`m-tab-btn ${statusTab === "due_soon" ? "active" : ""}`}
+              onClick={() => setStatusTab("due_soon")}
+            >
+              Due Soon ({dueSoonRecords.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={statusTab === "overdue"}
+              className={`m-tab-btn ${statusTab === "overdue" ? "active" : ""}`}
+              onClick={() => setStatusTab("overdue")}
+            >
+              Overdue ({overdueRecords.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={statusTab === "with_bill"}
+              className={`m-tab-btn ${statusTab === "with_bill" ? "active" : ""}`}
+              onClick={() => setStatusTab("with_bill")}
+            >
+              Receipts on File ({withBillCount})
+            </button>
+          </div>
+
+          <div className="m-view-toggle" role="group" aria-label="View mode">
+            <button
+              type="button"
+              className={viewMode === "table" ? "active" : ""}
+              onClick={() => setViewMode("table")}
+            >
+              📊 Table
+            </button>
+            <button
+              type="button"
+              className={viewMode === "cards" ? "active" : ""}
+              onClick={() => setViewMode("cards")}
+            >
+              📇 Cards
+            </button>
+          </div>
         </div>
 
         {/* Filter Dropdowns & Live Search */}
@@ -517,8 +592,112 @@ export default function Maintenance({ canManage = false }) {
         </div>
       </div>
 
-      {/* 5. Main Maintenance Work Order Table */}
+      {/* 5. Main Maintenance Work Orders (Table or Cards) */}
       <div className="maintenance-table-card">
+        {viewMode === "cards" ? (
+          <div className="m-cards-grid">
+            {filteredRecords.map((record) => {
+              const statusInfo = getServiceStatus(record.next_service_date);
+              const isOverdue = statusInfo.type === "overdue";
+              const isDueSoon = statusInfo.type === "due_soon";
+
+              return (
+                <article
+                  key={record.id}
+                  className={`m-work-card ${isOverdue ? "is-overdue" : isDueSoon ? "is-due-soon" : ""}`}
+                >
+                  <div className="m-work-card-top">
+                    <div className="vehicle-ident-cell">
+                      <strong className="taxi-reg-badge">{record.taxi?.reg_number || `Taxi #${record.taxi_id}`}</strong>
+                      <span className="taxi-model-text">
+                        {record.taxi?.make_model || "Fleet vehicle"}
+                        {record.taxi?.vehicle_type && ` (${record.taxi.vehicle_type})`}
+                      </span>
+                    </div>
+                    <strong className="cost-highlight">{formatMoney(record.cost)}</strong>
+                  </div>
+
+                  <p className="m-work-card-desc">
+                    {record.description || "General maintenance service"}
+                  </p>
+
+                  <div className="m-work-card-meta">
+                    <div>
+                      <span>Service Date</span>
+                      <strong>{formatDate(record.service_date)}</strong>
+                    </div>
+                    <div>
+                      <span>Odometer</span>
+                      <strong>{record.odometer_reading?.toLocaleString("en-IN") || "—"} km</strong>
+                    </div>
+                    <div>
+                      <span>Next Check</span>
+                      {record.next_service_date ? (
+                        <span className={`status-pill pill-${statusInfo.type}`}>{statusInfo.label}</span>
+                      ) : (
+                        <strong>—</strong>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="m-work-card-footer">
+                    <div>
+                      {record.bill_path ? (
+                        <button
+                          type="button"
+                          className="btn-bill-download"
+                          onClick={() => handleDownloadBill(record)}
+                          disabled={downloadingId === record.id}
+                        >
+                          {downloadingId === record.id ? "Downloading..." : "📄 Invoice"}
+                        </button>
+                      ) : (
+                        <span className="no-receipt-label">No Bill</span>
+                      )}
+                    </div>
+                    {canManage && (
+                      <div className="action-buttons-wrap">
+                        <button
+                          type="button"
+                          className="btn-tbl-action btn-tbl-edit"
+                          onClick={() => openEditModal(record)}
+                        >
+                          ✏️ Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-tbl-action btn-tbl-delete"
+                          onClick={() => handleDelete(record.id)}
+                        >
+                          🗑️
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+
+            {!loading && filteredRecords.length === 0 && (
+              <div className="empty-state-cell" style={{ gridColumn: "1 / -1" }}>
+                <div className="empty-state-wrap">
+                  <span className="empty-icon">🚗🔧</span>
+                  <h4>No Maintenance Records Found</h4>
+                  <p>
+                    {searchQuery
+                      ? "No records matched your search query. Try clearing the filter."
+                      : "No vehicle maintenance work orders have been logged yet for this criteria."}
+                  </p>
+                  {canManage && !searchQuery && (
+                    <button type="button" className="btn-log-service" onClick={openAddModal}>
+                      + Log First Maintenance Work Order
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
         <div className="table-responsive">
           <table className="data-table maintenance-table">
             <thead>
@@ -663,6 +842,7 @@ export default function Maintenance({ canManage = false }) {
             </tbody>
           </table>
         </div>
+        )}
 
         {/* Pagination Footer */}
         {pagination.last_page > 1 && (
@@ -698,158 +878,182 @@ export default function Maintenance({ canManage = false }) {
 
       {/* 6. Add / Edit Maintenance Work Order Modal */}
       {isModalOpen && canManage && (
-        <div className="m-modal-backdrop" onClick={closeModal} role="dialog" aria-modal="true">
-          <div className="m-modal-card" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="m-modal-backdrop"
+          onClick={() => !saving && closeModal()}
+          role="presentation"
+        >
+          <div
+            className="m-modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={modalTitleId}
+            onClick={(e) => e.stopPropagation()}
+          >
             <header className="m-modal-header">
-              <div>
-                <h3>{editingRecord ? `Edit Work Order #${editingRecord.id}` : "Log Maintenance Work Order"}</h3>
-                <p>Record vehicle garage service, odometer reading, costs, and upload the invoice.</p>
+              <div className="m-modal-title-wrap">
+                <div className="m-modal-icon" aria-hidden="true">🔧</div>
+                <div>
+                  <div className="m-modal-eyebrow">Garage &amp; Upkeep Log</div>
+                  <h3 id={modalTitleId}>
+                    {editingRecord ? `Edit Work Order #${editingRecord.id}` : "Log Maintenance Work Order"}
+                  </h3>
+                  <p>Record vehicle service, odometer reading, costs, and invoice receipt.</p>
+                </div>
               </div>
-              <button type="button" className="btn-close-modal" onClick={closeModal} aria-label="Close modal">
+              <button
+                type="button"
+                className="m-modal-close"
+                onClick={closeModal}
+                disabled={saving}
+                aria-label="Close modal"
+              >
                 ✕
               </button>
             </header>
 
             <form onSubmit={handleSubmit} className="m-modal-form">
-              <div className="m-form-grid">
-                {/* Select Taxi */}
-                <div className="form-group">
-                  <label htmlFor="modal-taxi-select">
-                    Vehicle Taxi <span className="req">*</span>
-                  </label>
-                  <select
-                    id="modal-taxi-select"
-                    required
-                    value={form.taxi_id}
-                    onChange={(e) => handleFormTaxiChange(e.target.value)}
-                  >
-                    <option value="">Choose vehicle...</option>
-                    {taxis.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.reg_number} — {t.make_model} (Current Odo: {t.odometer_reading || 0} km)
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div className="m-modal-body">
+                {error && <div className="modal-error-text" role="alert">⚠️ {error}</div>}
 
-                {/* Service Date */}
-                <div className="form-group">
-                  <label htmlFor="modal-service-date">
-                    Service Date <span className="req">*</span>
-                  </label>
-                  <input
-                    id="modal-service-date"
-                    type="date"
-                    required
-                    value={form.service_date}
-                    onChange={(e) => setForm((c) => ({ ...c, service_date: e.target.value }))}
-                  />
-                </div>
+                <div className="m-form-grid">
+                  {/* Select Taxi */}
+                  <div className="form-group">
+                    <label htmlFor="modal-taxi-select">
+                      Vehicle Taxi <span className="req">*</span>
+                    </label>
+                    <select
+                      id="modal-taxi-select"
+                      required
+                      value={form.taxi_id}
+                      onChange={(e) => handleFormTaxiChange(e.target.value)}
+                    >
+                      <option value="">Choose vehicle...</option>
+                      {taxis.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.reg_number} — {t.make_model} (Odo: {t.odometer_reading || 0} km)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-                {/* Odometer Reading */}
-                <div className="form-group">
-                  <label htmlFor="modal-odometer">
-                    Odometer at Service (km) <span className="req">*</span>
-                  </label>
-                  <input
-                    id="modal-odometer"
-                    type="number"
-                    min="0"
-                    required
-                    placeholder="e.g. 35000"
-                    value={form.odometer_reading}
-                    onChange={(e) => setForm((c) => ({ ...c, odometer_reading: e.target.value }))}
-                  />
-                </div>
+                  {/* Service Date */}
+                  <div className="form-group">
+                    <label htmlFor="modal-service-date">
+                      Service Date <span className="req">*</span>
+                    </label>
+                    <input
+                      id="modal-service-date"
+                      type="date"
+                      required
+                      value={form.service_date}
+                      onChange={(e) => setForm((c) => ({ ...c, service_date: e.target.value }))}
+                    />
+                  </div>
 
-                {/* Cost */}
-                <div className="form-group">
-                  <label htmlFor="modal-cost">
-                    Service Cost ({currencySymbol})
-                  </label>
-                  <input
-                    id="modal-cost"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    placeholder="0.00"
-                    value={form.cost}
-                    onChange={(e) => setForm((c) => ({ ...c, cost: e.target.value }))}
-                  />
-                </div>
+                  {/* Odometer Reading */}
+                  <div className="form-group">
+                    <label htmlFor="modal-odometer">
+                      Odometer at Service (km) <span className="req">*</span>
+                    </label>
+                    <input
+                      id="modal-odometer"
+                      type="number"
+                      min="0"
+                      required
+                      placeholder="e.g. 35000"
+                      value={form.odometer_reading}
+                      onChange={(e) => setForm((c) => ({ ...c, odometer_reading: e.target.value }))}
+                    />
+                  </div>
 
-                {/* Next Service Date with Quick Buttons */}
-                <div className="form-group full-col">
-                  <div className="label-with-actions">
-                    <label htmlFor="modal-next-date">Next Scheduled Service Due Date</label>
-                    <div className="quick-date-buttons">
-                      <button type="button" onClick={() => setNextDateMonths(3)}>+3 Months</button>
-                      <button type="button" onClick={() => setNextDateMonths(6)}>+6 Months</button>
-                      <button type="button" onClick={() => setNextDateMonths(12)}>+1 Year</button>
+                  {/* Cost */}
+                  <div className="form-group">
+                    <label htmlFor="modal-cost">
+                      Service Cost ({currencySymbol})
+                    </label>
+                    <input
+                      id="modal-cost"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      placeholder="0.00"
+                      value={form.cost}
+                      onChange={(e) => setForm((c) => ({ ...c, cost: e.target.value }))}
+                    />
+                  </div>
+
+                  {/* Next Service Date with Quick Buttons */}
+                  <div className="form-group full-col">
+                    <div className="label-with-actions">
+                      <label htmlFor="modal-next-date">Next Scheduled Service Due Date</label>
+                      <div className="quick-date-buttons">
+                        <button type="button" onClick={() => setNextDateMonths(3)}>+3M</button>
+                        <button type="button" onClick={() => setNextDateMonths(6)}>+6M</button>
+                        <button type="button" onClick={() => setNextDateMonths(12)}>+1Y</button>
+                      </div>
+                    </div>
+                    <input
+                      id="modal-next-date"
+                      type="date"
+                      value={form.next_service_date}
+                      onChange={(e) => setForm((c) => ({ ...c, next_service_date: e.target.value }))}
+                    />
+                  </div>
+
+                  {/* Service Preset Chips */}
+                  <div className="form-group full-col">
+                    <label>Quick Service Presets</label>
+                    <div className="preset-chips-row">
+                      {commonServicePresets.map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          className="m-preset-chip"
+                          onClick={() => addPresetToDescription(preset)}
+                        >
+                          + {preset}
+                        </button>
+                      ))}
                     </div>
                   </div>
-                  <input
-                    id="modal-next-date"
-                    type="date"
-                    value={form.next_service_date}
-                    onChange={(e) => setForm((c) => ({ ...c, next_service_date: e.target.value }))}
-                  />
-                </div>
 
-                {/* Service Preset Chips */}
-                <div className="form-group full-col">
-                  <label>Quick Service Presets (Click to add):</label>
-                  <div className="preset-chips-row">
-                    {commonServicePresets.map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        className="preset-chip"
-                        onClick={() => addPresetToDescription(preset)}
-                      >
-                        + {preset}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Issue / Description */}
-                <div className="form-group full-col">
-                  <label htmlFor="modal-description">Work Done / Garage Notes</label>
-                  <textarea
-                    id="modal-description"
-                    rows="3"
-                    placeholder="Describe parts replaced, garage remarks, mechanical issues..."
-                    value={form.description}
-                    onChange={(e) => setForm((c) => ({ ...c, description: e.target.value }))}
-                  />
-                </div>
-
-                {/* Bill Receipt File Upload */}
-                <div className="form-group full-col">
-                  <label htmlFor="modal-bill">Invoice / Bill Receipt (PDF, JPG, PNG; max 5MB)</label>
-                  <div className="file-dropzone">
-                    <input
-                      id="modal-bill"
-                      key={billInputKey}
-                      type="file"
-                      accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-                      onChange={(e) => setBillFile(e.target.files?.[0] ?? null)}
+                  {/* Issue / Description */}
+                  <div className="form-group full-col">
+                    <label htmlFor="modal-description">Work Done / Garage Notes</label>
+                    <textarea
+                      id="modal-description"
+                      rows="3"
+                      placeholder="Describe parts replaced, garage remarks, mechanical issues..."
+                      value={form.description}
+                      onChange={(e) => setForm((c) => ({ ...c, description: e.target.value }))}
                     />
-                    <div className="dropzone-label">
-                      {billFile ? (
-                        <span className="file-chosen">📎 Selected: {billFile.name}</span>
-                      ) : editingRecord?.bill_path ? (
-                        <span className="file-existing">📄 Current bill attached. Upload a new file to replace it.</span>
-                      ) : (
-                        <span>📁 Click or drag to attach invoice bill receipt</span>
-                      )}
+                  </div>
+
+                  {/* Bill Receipt File Upload */}
+                  <div className="form-group full-col">
+                    <label htmlFor="modal-bill">Invoice / Bill Receipt (PDF, JPG, PNG • Max 5 MB)</label>
+                    <div className="file-dropzone">
+                      <input
+                        id="modal-bill"
+                        key={billInputKey}
+                        type="file"
+                        accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                        onChange={(e) => setBillFile(e.target.files?.[0] ?? null)}
+                      />
+                      <div className="dropzone-label">
+                        {billFile ? (
+                          <span className="file-chosen">📎 Selected: {billFile.name}</span>
+                        ) : editingRecord?.bill_path ? (
+                          <span className="file-existing">📄 Current bill attached. Click or drop a new file to replace it.</span>
+                        ) : (
+                          <span>📁 Click or drag to attach invoice bill receipt</span>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
               </div>
-
-              {error && <div className="modal-error-text">{error}</div>}
 
               <footer className="m-modal-footer">
                 <button type="button" className="btn-modal-cancel" onClick={closeModal} disabled={saving}>

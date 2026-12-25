@@ -36,7 +36,12 @@ export function hasAuthToken() {
 client.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) setAuthToken(null);
+    if (error.response?.status === 401) {
+      setAuthToken(null);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("ridedesk:unauthorized"));
+      }
+    }
     return Promise.reject(error);
   },
 );
@@ -48,29 +53,29 @@ export const AuthAPI = {
   }),
   forgotPassword: (email) => client.post("/auth/forgot-password", { email }).then((r) => r.data),
   resetPassword: (payload) => client.post("/auth/reset-password", payload).then((r) => r.data),
-  me: () => client.get("/auth/me").then((r) => r.data),
+  me: (config) => client.get("/auth/me", config).then((r) => r.data),
   logout: () => client.post("/auth/logout").finally(() => {
     setAuthToken(null);
   }),
 };
 
 export const OfficeAPI = {
-  list: (params) => client.get("/offices", { params }).then((r) => r.data),
+  list: (params, config) => client.get("/offices", { params, ...config }).then((r) => r.data),
   create: (payload) => client.post("/offices", payload).then((r) => r.data),
   update: (id, payload) => client.put(`/offices/${id}`, payload).then((r) => r.data),
   remove: (id) => client.delete(`/offices/${id}`).then((r) => r.data),
 };
 
 export const CustomerAPI = {
-  list: (params) => client.get("/customers", { params }).then((r) => r.data),
+  list: (params, config) => client.get("/customers", { params, ...config }).then((r) => r.data),
   create: (payload) => client.post("/customers", payload).then((r) => r.data),
   update: (id, payload) => client.put(`/customers/${id}`, payload).then((r) => r.data),
   remove: (id) => client.delete(`/customers/${id}`).then((r) => r.data),
 };
 
 export const TaxiAPI = {
-  list: (params) => client.get("/taxis", { params }).then((r) => r.data),
-  get: (id) => client.get(`/taxis/${id}`).then((r) => r.data),
+  list: (params, config) => client.get("/taxis", { params, ...config }).then((r) => r.data),
+  get: (id, config) => client.get(`/taxis/${id}`, config).then((r) => r.data),
   create: (payload) => client.post("/taxis", payload).then((r) => r.data),
   update: (id, payload) => {
     if (payload instanceof FormData) {
@@ -90,8 +95,8 @@ export const TaxiDocumentAPI = {
 };
 
 export const DriverAPI = {
-  list: (params) => client.get("/drivers", { params }).then((r) => r.data),
-  get: (id) => client.get(`/drivers/${id}`).then((r) => r.data),
+  list: (params, config) => client.get("/drivers", { params, ...config }).then((r) => r.data),
+  get: (id, config) => client.get(`/drivers/${id}`, config).then((r) => r.data),
   create: (payload) => client.post("/drivers", payload).then((r) => r.data),
   update: (id, payload) => {
     if (payload instanceof FormData) {
@@ -113,22 +118,22 @@ export const DriverDocumentAPI = {
 };
 
 export const BookingAPI = {
-  list: (params) => client.get("/bookings", { params }).then((r) => r.data),
-  get: (id) => client.get(`/bookings/${id}`).then((r) => r.data),
+  list: (params, config) => client.get("/bookings", { params, ...config }).then((r) => r.data),
+  get: (id, config) => client.get(`/bookings/${id}`, config).then((r) => r.data),
   create: (payload) => client.post("/bookings", payload).then((r) => r.data),
   update: (id, payload) => client.put(`/bookings/${id}`, payload).then((r) => r.data),
   remove: (id, payload) => client.delete(`/bookings/${id}`, payload ? { data: payload } : undefined).then((r) => r.data),
 };
 
 export const UserAPI = {
-  list: (params) => client.get("/users", { params }).then((r) => r.data),
+  list: (params, config) => client.get("/users", { params, ...config }).then((r) => r.data),
   create: (payload) => client.post("/users", payload).then((r) => r.data),
   update: (id, payload) => client.put(`/users/${id}`, payload).then((r) => r.data),
   remove: (id) => client.delete(`/users/${id}`).then((r) => r.data),
 };
 
 export const MaintenanceAPI = {
-  list: (params) => client.get("/maintenance", { params }).then((r) => r.data),
+  list: (params, config) => client.get("/maintenance", { params, ...config }).then((r) => r.data),
   create: (payload) => client.post("/maintenance", payload).then((r) => r.data),
   update: (id, payload) => {
     if (payload instanceof FormData) {
@@ -143,7 +148,7 @@ export const MaintenanceAPI = {
 };
 
 export const NotificationAPI = {
-  list: () => client.get("/notifications").then((r) => r.data),
+  list: (config) => client.get("/notifications", config).then((r) => r.data),
   markRead: (id) => client.post(`/notifications/${id}/read`).then((r) => r.data),
   markAllRead: () => client.post("/notifications/read-all").then((r) => r.data),
 };
@@ -151,7 +156,7 @@ export const NotificationAPI = {
 export const ProfileAPI = {
   update: (payload) => client.put("/profile", payload).then((r) => r.data),
   changePassword: (payload) => client.post("/profile/change-password", payload).then((r) => r.data),
-  loginActivity: (params) => client.get("/profile/login-activity", { params }).then((r) => r.data),
+  loginActivity: (params, config) => client.get("/profile/login-activity", { params, ...config }).then((r) => r.data),
 };
 
 export const ImportAPI = {
@@ -169,20 +174,18 @@ export const SettingAPI = {
 };
 
 export const DashboardAPI = {
-  overview: (params) => client.get("/dashboard/overview", { params }).then((r) => r.data),
+  overview: (params, config) => client.get("/dashboard/overview", { params, ...config }).then((r) => r.data),
 };
 
 export const ExpenseAPI = {
-  listAll: (params) => client.get("/expenses", { params }).then((r) => r.data),
-  listForBooking: (bookingId) => client.get(`/bookings/${bookingId}/expenses`).then((r) => r.data),
-  create: (bookingId, payload) => {
-    const config = payload instanceof FormData ? { headers: { "Content-Type": "multipart/form-data" } } : {};
-    return client.post(`/bookings/${bookingId}/expenses`, payload, config).then((r) => r.data);
-  },
+  listAll: (params, config) => client.get("/expenses", { params, ...config }).then((r) => r.data),
+  listForBooking: (bookingId, config) => client.get(`/bookings/${bookingId}/expenses`, config).then((r) => r.data),
+  create: (bookingId, payload) =>
+    client.post(`/bookings/${bookingId}/expenses`, payload).then((r) => r.data),
   update: (id, payload) => {
     if (payload instanceof FormData) {
       payload.append("_method", "PUT");
-      return client.post(`/expenses/${id}`, payload, { headers: { "Content-Type": "multipart/form-data" } }).then((r) => r.data);
+      return client.post(`/expenses/${id}`, payload).then((r) => r.data);
     }
     return client.put(`/expenses/${id}`, payload).then((r) => r.data);
   },

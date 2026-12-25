@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { BookingAPI, DriverAPI, MaintenanceAPI, OfficeAPI, SettingAPI, TaxiAPI } from "../api/client.js";
+import useDebouncedValue from "../hooks/useDebouncedValue.js";
+import { calculateTripDays, exportCsv } from "../utils/format.js";
 import { formatDate } from "../utils/formatDate.js";
 import "../styles/reports.css";
 
@@ -97,40 +99,6 @@ function normalizeDate(dateValue) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
 }
 
-function calculateTripDays(start, end) {
-  const startDate = normalizeDate(start);
-  const endDate = normalizeDate(end);
-  if (!startDate || !endDate) return 1;
-  const diff = Math.ceil((endDate - startDate) / (1000 * 60 * 60 * 24));
-  return Math.max(1, diff + 1);
-}
-
-function exportCsv(filename, rows) {
-  if (!rows || !rows.length) return;
-
-  const headers = Object.keys(rows[0]);
-  const csv = [
-    headers.join(","),
-    ...rows.map((row) =>
-      headers
-        .map((header) => {
-          const value = row[header] ?? "";
-          const safeValue = String(value).replace(/"/g, '""');
-          return `"${safeValue}"`;
-        })
-        .join(","),
-    ),
-  ].join("\n");
-
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  URL.revokeObjectURL(url);
-}
-
 export default function Reports() {
   const [reportType, setReportType] = useState("overview"); // overview, revenue, utilization, drivers, maintenance
   const [range, setRange] = useState("30");
@@ -138,6 +106,7 @@ export default function Reports() {
   const [customEnd, setCustomEnd] = useState("");
   const [selectedOffice, setSelectedOffice] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const debouncedSearch = useDebouncedValue(searchQuery);
 
   const [bookings, setBookings] = useState(sampleData.bookings);
   const [taxis, setTaxis] = useState(sampleData.taxis);
@@ -149,17 +118,21 @@ export default function Reports() {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+
     async function loadReports() {
       try {
         setLoading(true);
         const [bookingResult, taxiResult, driverResult, maintenanceResult, officeResult, settingsResult] = await Promise.all([
-          BookingAPI.list({ per_page: 1000 }),
-          TaxiAPI.list({ per_page: 500 }),
-          DriverAPI.list({ per_page: 500 }),
-          MaintenanceAPI.list({ per_page: 1000 }),
-          OfficeAPI.list({ per_page: 100 }).catch(() => ({ data: [] })),
+          BookingAPI.list({ per_page: 1000 }, { signal }),
+          TaxiAPI.list({ per_page: 500 }, { signal }),
+          DriverAPI.list({ per_page: 500 }, { signal }),
+          MaintenanceAPI.list({ per_page: 1000 }, { signal }),
+          OfficeAPI.list({ per_page: 100 }, { signal }).catch(() => ({ data: [] })),
           SettingAPI.get().catch(() => ({ settings: {} })),
         ]);
+        if (signal.aborted) return;
 
         setBookings(toArray(bookingResult));
         setTaxis(toArray(taxiResult));
@@ -169,17 +142,19 @@ export default function Reports() {
         setSettings(settingsResult?.settings || settingsResult || {});
         setError("");
       } catch (requestError) {
+        if (signal.aborted) return;
         setBookings(sampleData.bookings);
         setTaxis(sampleData.taxis);
         setDrivers(sampleData.drivers);
         setMaintenance(sampleData.maintenance);
         setError("Live report data could not be loaded. Displaying local sample report figures.");
       } finally {
-        setLoading(false);
+        if (!signal.aborted) setLoading(false);
       }
     }
 
     loadReports();
+    return () => controller.abort();
   }, []);
 
   const currencySymbol = settings.currency_symbol || "₹";
@@ -286,12 +261,37 @@ export default function Reports() {
   const netOperatingProfit = totalGrossRevenue - totalOperatingCosts;
   const operatingMargin = totalGrossRevenue > 0 ? (netOperatingProfit / totalGrossRevenue) * 100 : 0;
 
+  // Pre-group filteredBookings by taxi_id and driver_id for O(1) lookup in utilization & driver rows
+  const bookingsByTaxi = useMemo(() => {
+    const map = new Map();
+    for (const b of filteredBookings) {
+      const id = Number(b.taxi_id);
+      if (!id) continue;
+      const list = map.get(id);
+      if (list) list.push(b);
+      else map.set(id, [b]);
+    }
+    return map;
+  }, [filteredBookings]);
+
+  const bookingsByDriver = useMemo(() => {
+    const map = new Map();
+    for (const b of filteredBookings) {
+      const id = Number(b.driver_id);
+      if (!id) continue;
+      const list = map.get(id);
+      if (list) list.push(b);
+      else map.set(id, [b]);
+    }
+    return map;
+  }, [filteredBookings]);
+
   // Revenue Rows
   const revenueRows = useMemo(() => {
+    const q = debouncedSearch.toLowerCase();
     return filteredBookings
       .filter((b) => {
-        if (!searchQuery) return true;
-        const q = searchQuery.toLowerCase();
+        if (!q) return true;
         return (
           b.customer_name?.toLowerCase().includes(q) ||
           b.customer_phone?.toLowerCase().includes(q) ||
@@ -328,16 +328,16 @@ export default function Reports() {
           net_profit: netProfit,
         };
       });
-  }, [filteredBookings, searchQuery]);
+  }, [filteredBookings, debouncedSearch]);
 
   // Utilization Rows
   const utilizationRows = useMemo(() => {
     const windowDays = range === "all" ? 365 : range === "custom" ? 30 : Number(range) || 30;
+    const q = debouncedSearch.toLowerCase();
 
     return scopedTaxis
       .filter((t) => {
-        if (!searchQuery) return true;
-        const q = searchQuery.toLowerCase();
+        if (!q) return true;
         return (
           t.reg_number?.toLowerCase().includes(q) ||
           t.make_model?.toLowerCase().includes(q) ||
@@ -345,7 +345,7 @@ export default function Reports() {
         );
       })
       .map((taxi) => {
-        const taxiBookings = filteredBookings.filter((b) => Number(b.taxi_id) === Number(taxi.id));
+        const taxiBookings = bookingsByTaxi.get(Number(taxi.id)) || [];
         const bookedDays = taxiBookings.reduce((sum, b) => sum + calculateTripDays(b.pickup_date, b.return_date), 0);
         const utilization = Math.min(100, (bookedDays / Math.max(windowDays, 1)) * 100);
         const revenueGenerated = taxiBookings.reduce(
@@ -365,14 +365,14 @@ export default function Reports() {
         };
       })
       .sort((a, b) => b.utilization - a.utilization);
-  }, [scopedTaxis, filteredBookings, range, searchQuery]);
+  }, [scopedTaxis, bookingsByTaxi, range, debouncedSearch]);
 
   // Driver Performance Rows
   const driverRows = useMemo(() => {
+    const q = debouncedSearch.toLowerCase();
     return scopedDrivers
       .filter((d) => {
-        if (!searchQuery) return true;
-        const q = searchQuery.toLowerCase();
+        if (!q) return true;
         return (
           d.name?.toLowerCase().includes(q) ||
           d.phone?.toLowerCase().includes(q) ||
@@ -380,7 +380,7 @@ export default function Reports() {
         );
       })
       .map((driver) => {
-        const driverBookings = filteredBookings.filter((b) => Number(b.driver_id) === Number(driver.id));
+        const driverBookings = bookingsByDriver.get(Number(driver.id)) || [];
         const completedTrips = driverBookings.filter((b) => b.status === "completed").length;
         const completionRate = driverBookings.length > 0 ? (completedTrips / driverBookings.length) * 100 : 0;
         const revenue = driverBookings.reduce(
@@ -403,14 +403,14 @@ export default function Reports() {
         };
       })
       .sort((a, b) => b.revenue - a.revenue);
-  }, [scopedDrivers, filteredBookings, searchQuery]);
+  }, [scopedDrivers, bookingsByDriver, debouncedSearch]);
 
   // Maintenance Rows
   const maintenanceRows = useMemo(() => {
+    const q = debouncedSearch.toLowerCase();
     return filteredMaintenance
       .filter((m) => {
-        if (!searchQuery) return true;
-        const q = searchQuery.toLowerCase();
+        if (!q) return true;
         return (
           m.description?.toLowerCase().includes(q) ||
           m.taxi?.reg_number?.toLowerCase().includes(q) ||
@@ -427,7 +427,7 @@ export default function Reports() {
         hasBill: Boolean(m.bill_path),
       }))
       .sort((a, b) => new Date(b.service_date) - new Date(a.service_date));
-  }, [filteredMaintenance, searchQuery]);
+  }, [filteredMaintenance, debouncedSearch]);
 
   // Monthly Revenue Trend (for Overview Bar Chart)
   const monthlyTrend = useMemo(() => {

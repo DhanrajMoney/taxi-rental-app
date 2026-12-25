@@ -572,18 +572,6 @@ main > div > .data-table {
   flex-direction: column;
   gap: 22px;
   margin-top: 8px;
-  animation: overviewFadeIn 0.3s ease-out;
-}
-
-@keyframes overviewFadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }
 
 /* --- Control & Filter Bar --- */

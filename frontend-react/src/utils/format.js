@@ -135,13 +135,43 @@ export function exportCsv(filename, rows) {
   ].join("\n");
 
   const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
+  downloadBlob(blob, filename);
+}
+
+/**
+ * Trigger a browser download for a Blob and immediately revoke its object URL
+ */
+export function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob instanceof Blob ? blob : new Blob([blob]));
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = filename;
   document.body.appendChild(anchor);
   anchor.click();
-  document.body.removeChild(anchor);
+  anchor.remove();
   URL.revokeObjectURL(url);
+}
+
+/**
+ * Extract a user-friendly error message from an Axios/API error response
+ */
+export function extractApiError(error, fallback = "Something went wrong. Please try again.") {
+  const data = error?.response?.data;
+  if (data?.errors && typeof data.errors === "object") {
+    const first = Object.values(data.errors).flat().find(Boolean);
+    if (first) return String(first);
+  }
+  return data?.message || error?.message || fallback;
+}
+
+/**
+ * Calculate inclusive trip duration in days (minimum 1 day)
+ */
+export function calculateTripDays(pickupDate, returnDate) {
+  if (!pickupDate || !returnDate) return 1;
+  const start = new Date(String(pickupDate).slice(0, 10));
+  const end = new Date(String(returnDate).slice(0, 10));
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return 1;
+  return Math.max(1, Math.round((end - start) / 86400000) + 1);
 }
 

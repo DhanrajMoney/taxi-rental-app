@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef, useCallback } from "react";
+import React, { useEffect, useId, useState, useRef, useCallback } from "react";
 import "../styles/taxi-form.css";
 
 const FIRST_VEHICLE_YEAR = 1990;
@@ -83,6 +83,7 @@ export default function TaxiForm({
   const [viewMode, setViewMode] = useState("stepped"); // 'stepped' or 'all'
   const [validationError, setValidationError] = useState("");
   const [highlightField, setHighlightField] = useState(null);
+  const modalTitleId = useId();
 
   // Drag-and-drop hover states
   const [isDraggingFront, setIsDraggingFront] = useState(false);
@@ -94,14 +95,24 @@ export default function TaxiForm({
     return null;
   }, []);
 
-  // Track blob URLs to revoke on cleanup to prevent memory leaks
-  const createdUrlsRef = useRef([]);
+  // Track blob URLs to revoke on replacement or unmount to prevent memory leaks
+  const createdUrlsRef = useRef(new Set());
 
-  const createSafeObjectUrl = useCallback((file) => {
-    const url = URL.createObjectURL(file);
-    createdUrlsRef.current.push(url);
-    return url;
+  const revokeUrl = useCallback((url) => {
+    if (url && typeof url === "string" && url.startsWith("blob:")) {
+      try {
+        URL.revokeObjectURL(url);
+      } catch (_) {}
+      createdUrlsRef.current.delete(url);
+    }
   }, []);
+
+  const createSafeObjectUrl = useCallback((file, previousUrl) => {
+    revokeUrl(previousUrl);
+    const url = URL.createObjectURL(file);
+    createdUrlsRef.current.add(url);
+    return url;
+  }, [revokeUrl]);
 
   // Front Photo state
   const [photoFront, setPhotoFront] = useState(null);
@@ -127,16 +138,19 @@ export default function TaxiForm({
   const regInputRef = useRef(null);
   const modelInputRef = useRef(null);
   const rateInputRef = useRef(null);
+  const submitFormRef = useRef(null);
+  submitFormRef.current = () => submitForm();
 
   // Clean up object URLs on component unmount
   useEffect(() => {
+    const urls = createdUrlsRef.current;
     return () => {
-      createdUrlsRef.current.forEach((url) => {
+      urls.forEach((url) => {
         try {
           URL.revokeObjectURL(url);
         } catch (_) {}
       });
-      createdUrlsRef.current = [];
+      urls.clear();
     };
   }, []);
 
@@ -147,12 +161,12 @@ export default function TaxiForm({
         onCancel();
       } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
         e.preventDefault();
-        submitForm();
+        submitFormRef.current?.();
       }
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onCancel, form, photoFront, removePhotoFront, photoBack, removePhotoBack, documentFile, removeDoc]);
+  }, [onCancel]);
 
   const update = useCallback((field, value) => {
     setValidationError((prevErr) => (highlightField === field ? "" : prevErr));
@@ -164,31 +178,37 @@ export default function TaxiForm({
     const file = e.target.files?.[0];
     if (file && file.type.startsWith("image/")) {
       setPhotoFront(file);
-      setPreviewFront(createSafeObjectUrl(file));
+      setPreviewFront((prev) => createSafeObjectUrl(file, prev));
       setRemovePhotoFront(false);
     }
   }, [createSafeObjectUrl]);
 
   const handleClearPhotoFront = useCallback(() => {
     setPhotoFront(null);
-    setPreviewFront(null);
+    setPreviewFront((prev) => {
+      revokeUrl(prev);
+      return null;
+    });
     setRemovePhotoFront(true);
-  }, []);
+  }, [revokeUrl]);
 
   const handlePhotoBackChange = useCallback((e) => {
     const file = e.target.files?.[0];
     if (file && file.type.startsWith("image/")) {
       setPhotoBack(file);
-      setPreviewBack(createSafeObjectUrl(file));
+      setPreviewBack((prev) => createSafeObjectUrl(file, prev));
       setRemovePhotoBack(false);
     }
   }, [createSafeObjectUrl]);
 
   const handleClearPhotoBack = useCallback(() => {
     setPhotoBack(null);
-    setPreviewBack(null);
+    setPreviewBack((prev) => {
+      revokeUrl(prev);
+      return null;
+    });
     setRemovePhotoBack(true);
-  }, []);
+  }, [revokeUrl]);
 
   // Drag-and-drop handlers
   const handleDropFront = useCallback((e) => {
@@ -197,7 +217,7 @@ export default function TaxiForm({
     const file = e.dataTransfer.files?.[0];
     if (file && file.type.startsWith("image/")) {
       setPhotoFront(file);
-      setPreviewFront(createSafeObjectUrl(file));
+      setPreviewFront((prev) => createSafeObjectUrl(file, prev));
       setRemovePhotoFront(false);
     }
   }, [createSafeObjectUrl]);
@@ -208,7 +228,7 @@ export default function TaxiForm({
     const file = e.dataTransfer.files?.[0];
     if (file && file.type.startsWith("image/")) {
       setPhotoBack(file);
-      setPreviewBack(createSafeObjectUrl(file));
+      setPreviewBack((prev) => createSafeObjectUrl(file, prev));
       setRemovePhotoBack(false);
     }
   }, [createSafeObjectUrl]);
@@ -368,19 +388,29 @@ export default function TaxiForm({
   const isLastTab = currentTabIndex === TABS.length - 1;
 
   return (
-    <div className="tx-modal-overlay" onClick={onCancel} role="dialog" aria-modal="true">
-      <div className="tx-modal-card" onClick={(e) => e.stopPropagation()}>
+    <div className="tx-modal-overlay" onClick={onCancel} role="presentation">
+      <div
+        className="tx-modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={modalTitleId}
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* 1. Modal Header */}
         <div className="tx-modal-header">
-          <div className="tx-modal-header-info">
-            <h3 className="tx-modal-title">
-              <span>{initial ? "✏️ Edit Taxi Details" : "🚕 Register New Taxi"}</span>
-            </h3>
-            <p className="tx-modal-subtitle">
-              {initial
-                ? `Updating ${initial.reg_number || "Vehicle"} (${initial.make_model || "Fleet"})`
-                : "Complete vehicle identity, photographs, ownership, and rental rates"}
-            </p>
+          <div className="tx-modal-header-main">
+            <div className="tx-modal-icon-badge" aria-hidden="true">🚕</div>
+            <div className="tx-modal-header-info">
+              <div className="tx-modal-eyebrow">Fleet Asset Registry</div>
+              <h3 id={modalTitleId} className="tx-modal-title">
+                <span>{initial ? "Edit Taxi Details" : "Register New Taxi"}</span>
+              </h3>
+              <p className="tx-modal-subtitle">
+                {initial
+                  ? `Updating ${initial.reg_number || "Vehicle"} (${initial.make_model || "Fleet"})`
+                  : "Complete vehicle identity, photographs, ownership, and rental rates"}
+              </p>
+            </div>
           </div>
           <button
             type="button"
@@ -584,15 +614,17 @@ export default function TaxiForm({
                   <label className="tx-field-label">Vehicle Type / Class Category</label>
                   <div className="tx-type-cards">
                     {VEHICLE_TYPES.map((type) => (
-                      <div
+                      <button
                         key={type.id}
+                        type="button"
+                        aria-pressed={form.vehicle_type === type.id}
                         className={`tx-type-card ${form.vehicle_type === type.id ? "selected" : ""}`}
                         onClick={() => update("vehicle_type", type.id)}
                       >
                         <span className="tx-type-icon">{type.icon}</span>
                         <span className="tx-type-name">{type.label}</span>
                         <span className="tx-type-sub">{type.sub}</span>
-                      </div>
+                      </button>
                     ))}
                   </div>
                 </div>
