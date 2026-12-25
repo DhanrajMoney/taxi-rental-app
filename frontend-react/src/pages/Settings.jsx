@@ -15,10 +15,18 @@ const DEFAULT_SETTINGS = {
   maintenance_alert_days: "30",
   default_booking_status: "pending",
   terms_and_conditions: "Standard rental terms apply to all bookings.",
+  mail_host: "",
+  mail_port: "587",
+  mail_username: "",
+  mail_password: "",
+  mail_encryption: "tls",
+  mail_from_address: "",
+  mail_from_name: "Rent A Ride Desk",
 };
 
 const TAB_META = [
   { id: "general", label: "Company Profile", icon: "🏢" },
+  { id: "email", label: "Email Settings", icon: "✉️" },
   { id: "finance", label: "Finance & Currency", icon: "💵" },
   { id: "alerts", label: "Operational Thresholds", icon: "🚨" },
   { id: "terms", label: "Rental Terms & Policies", icon: "📜" },
@@ -26,6 +34,7 @@ const TAB_META = [
 
 const TAB_FIELDS = {
   general: ["company_name", "company_gst_number", "company_cin_number", "company_email", "company_phone"],
+  email: ["mail_host", "mail_port", "mail_username", "mail_password", "mail_encryption", "mail_from_address", "mail_from_name"],
   finance: ["currency_symbol", "currency_code", "tax_percentage"],
   alerts: ["document_expiry_alert_days", "maintenance_alert_days", "default_booking_status"],
   terms: ["terms_and_conditions"],
@@ -158,6 +167,17 @@ export default function Settings() {
     const maintDays = Number(data.maintenance_alert_days);
     if (!Number.isInteger(maintDays) || maintDays < 1 || maintDays > 365) {
       return { tab: "alerts", field: "maintenance_alert_days", message: "Maintenance Warning threshold must be an integer between 1 and 365 days." };
+    }
+
+    // Email Settings Tab
+    if (data.mail_port !== undefined && data.mail_port !== null && String(data.mail_port).trim() !== "") {
+      const port = Number(data.mail_port);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        return { tab: "email", field: "mail_port", message: "SMTP Port must be an integer between 1 and 65535." };
+      }
+    }
+    if (data.mail_from_address && data.mail_from_address.trim() && !emailRegex.test(data.mail_from_address.trim())) {
+      return { tab: "email", field: "mail_from_address", message: "Please enter a valid From Email Address (e.g. noreply@domain.com)." };
     }
 
     return null;
@@ -425,6 +445,122 @@ export default function Settings() {
               />
               <span className="field-hint">Primary hotline for booking support.</span>
               {fieldError?.field === "company_phone" && <span className="field-error-msg">{fieldError.message}</span>}
+            </div>
+          </div>
+        </section>
+
+        {/* Tab 2: Email Settings (Persistent DOM) */}
+        <section
+          id="panel-email"
+          className="settings-card"
+          role="tabpanel"
+          aria-labelledby="tab-email"
+          hidden={activeTab !== "email"}
+        >
+          <div className="settings-card-header">
+            <span className="header-icon">✉️</span>
+            <div>
+              <h3>Email &amp; SMTP Configuration</h3>
+              <p>Outbound mail server settings, authentication credentials, and sender identity for booking notifications.</p>
+            </div>
+          </div>
+
+          <div className="settings-grid">
+            <div className="field-group">
+              <label htmlFor="mail_host">SMTP Host</label>
+              <input
+                id="mail_host"
+                value={settings.mail_host || ""}
+                onChange={(e) => handleChange("mail_host", e.target.value)}
+                placeholder="e.g. smtp.mailtrap.io"
+                className={fieldError?.field === "mail_host" ? "has-error" : ""}
+              />
+              <span className="field-hint">Hostname of your outgoing SMTP mail server.</span>
+              {fieldError?.field === "mail_host" && <span className="field-error-msg">{fieldError.message}</span>}
+            </div>
+
+            <div className="field-group">
+              <label htmlFor="mail_port">SMTP Port</label>
+              <input
+                id="mail_port"
+                type="number"
+                min="1"
+                max="65535"
+                value={settings.mail_port || ""}
+                onChange={(e) => handleChange("mail_port", e.target.value)}
+                placeholder="e.g. 587"
+                className={fieldError?.field === "mail_port" ? "has-error" : ""}
+              />
+              <span className="field-hint">Common ports: 587 (TLS), 465 (SSL), or 25.</span>
+              {fieldError?.field === "mail_port" && <span className="field-error-msg">{fieldError.message}</span>}
+            </div>
+
+            <div className="field-group">
+              <label htmlFor="mail_username">SMTP Username</label>
+              <input
+                id="mail_username"
+                value={settings.mail_username || ""}
+                onChange={(e) => handleChange("mail_username", e.target.value)}
+                placeholder="e.g. apikey or user@domain.com"
+                className={fieldError?.field === "mail_username" ? "has-error" : ""}
+              />
+              <span className="field-hint">Username or API key for SMTP authentication.</span>
+              {fieldError?.field === "mail_username" && <span className="field-error-msg">{fieldError.message}</span>}
+            </div>
+
+            <div className="field-group">
+              <label htmlFor="mail_password">SMTP Password</label>
+              <input
+                id="mail_password"
+                type="password"
+                value={settings.mail_password || ""}
+                onChange={(e) => handleChange("mail_password", e.target.value)}
+                placeholder="Enter SMTP password"
+                className={fieldError?.field === "mail_password" ? "has-error" : ""}
+              />
+              <span className="field-hint">Password or app-specific secret for the SMTP account.</span>
+              {fieldError?.field === "mail_password" && <span className="field-error-msg">{fieldError.message}</span>}
+            </div>
+
+            <div className="field-group">
+              <label htmlFor="mail_encryption">Encryption</label>
+              <select
+                id="mail_encryption"
+                value={settings.mail_encryption || "tls"}
+                onChange={(e) => handleChange("mail_encryption", e.target.value)}
+              >
+                <option value="tls">TLS (STARTTLS)</option>
+                <option value="ssl">SSL</option>
+                <option value="none">None</option>
+              </select>
+              <span className="field-hint">Security protocol used when connecting to the SMTP server.</span>
+            </div>
+
+            <div className="field-group">
+              <label htmlFor="mail_from_address">From Email Address</label>
+              <input
+                id="mail_from_address"
+                type="email"
+                value={settings.mail_from_address || ""}
+                onChange={(e) => handleChange("mail_from_address", e.target.value)}
+                placeholder="noreply@ridedesk.test"
+                className={fieldError?.field === "mail_from_address" ? "has-error" : ""}
+              />
+              <span className="field-hint">Sender email address shown on outgoing emails.</span>
+              {fieldError?.field === "mail_from_address" && <span className="field-error-msg">{fieldError.message}</span>}
+            </div>
+
+            <div className="field-group">
+              <label htmlFor="mail_from_name">From Name</label>
+              <input
+                id="mail_from_name"
+                value={settings.mail_from_name || ""}
+                onChange={(e) => handleChange("mail_from_name", e.target.value)}
+                placeholder="e.g. Rent A Ride Desk"
+                className={fieldError?.field === "mail_from_name" ? "has-error" : ""}
+              />
+              <span className="field-hint">Display name shown alongside the sender email address.</span>
+              {fieldError?.field === "mail_from_name" && <span className="field-error-msg">{fieldError.message}</span>}
             </div>
           </div>
         </section>

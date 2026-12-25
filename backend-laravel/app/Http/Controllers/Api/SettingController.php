@@ -32,6 +32,13 @@ class SettingController extends Controller
             'maintenance_alert_days',
             'default_booking_status',
             'terms_and_conditions',
+            'mail_host',
+            'mail_port',
+            'mail_username',
+            'mail_password',
+            'mail_encryption',
+            'mail_from_address',
+            'mail_from_name',
         ];
 
         $data = $request->validate([
@@ -48,6 +55,13 @@ class SettingController extends Controller
             'settings.maintenance_alert_days' => ['nullable', 'integer', 'min:1', 'max:365'],
             'settings.default_booking_status' => ['nullable', 'in:pending,confirmed'],
             'settings.terms_and_conditions' => ['nullable', 'string', 'max:5000'],
+            'settings.mail_host' => ['nullable', 'string', 'max:150'],
+            'settings.mail_port' => ['nullable', 'integer', 'min:1', 'max:65535'],
+            'settings.mail_username' => ['nullable', 'string', 'max:150'],
+            'settings.mail_password' => ['nullable', 'string', 'max:255'],
+            'settings.mail_encryption' => ['nullable', 'in:tls,ssl,none'],
+            'settings.mail_from_address' => ['nullable', 'email', 'max:150'],
+            'settings.mail_from_name' => ['nullable', 'string', 'max:150'],
         ], [
             'settings.company_email.email' => 'The company email must be a valid email address.',
             'settings.tax_percentage.numeric' => 'The tax percentage must be a number.',
@@ -60,6 +74,10 @@ class SettingController extends Controller
             'settings.maintenance_alert_days.integer' => 'Maintenance alert days must be a whole number.',
             'settings.maintenance_alert_days.min' => 'Maintenance alert days must be at least 1 day.',
             'settings.maintenance_alert_days.max' => 'Maintenance alert days cannot exceed 365 days.',
+            'settings.mail_port.integer' => 'SMTP port must be a valid whole number.',
+            'settings.mail_port.min' => 'SMTP port must be at least 1.',
+            'settings.mail_port.max' => 'SMTP port cannot exceed 65535.',
+            'settings.mail_from_address.email' => 'The From Email Address must be a valid email address.',
         ]);
 
         DB::transaction(function () use ($data, $allowedKeys) {
