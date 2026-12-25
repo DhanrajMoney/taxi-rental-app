@@ -1,17 +1,17 @@
 .DS_Store
 
 # Laravel
-taxi-rental-app/backend-laravel/.env
-taxi-rental-app/backend-laravel/vendor/
-taxi-rental-app/backend-laravel/storage/*.key
-taxi-rental-app/backend-laravel/storage/app/public/
-taxi-rental-app/backend-laravel/storage/framework/cache/data/
-taxi-rental-app/backend-laravel/storage/framework/sessions/
-taxi-rental-app/backend-laravel/storage/framework/testing/
-taxi-rental-app/backend-laravel/storage/framework/views/
-taxi-rental-app/backend-laravel/storage/logs/
+backend-laravel/.env
+backend-laravel/vendor/
+backend-laravel/storage/*.key
+backend-laravel/storage/app/public/
+backend-laravel/storage/framework/cache/data/
+backend-laravel/storage/framework/sessions/
+backend-laravel/storage/framework/testing/
+backend-laravel/storage/framework/views/
+backend-laravel/storage/logs/
 
 # React/Vite
-taxi-rental-app/frontend-react/.env
-taxi-rental-app/frontend-react/node_modules/
-taxi-rental-app/frontend-react/dist/
+frontend-react/.env
+frontend-react/node_modules/
+frontend-react/dist/
