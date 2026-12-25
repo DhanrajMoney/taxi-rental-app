@@ -5,6 +5,7 @@ import "../styles/settings.css";
 const DEFAULT_SETTINGS = {
   company_name: "Rent A Ride Desk",
   company_gst_number: "27AADCR2345A1Z1",
+  company_cin_number: "",
   company_email: "admin@ridedesk.test",
   company_phone: "+91 98765 43210",
   currency_symbol: "₹",
@@ -24,7 +25,7 @@ const TAB_META = [
 ];
 
 const TAB_FIELDS = {
-  general: ["company_name", "company_gst_number", "company_email", "company_phone"],
+  general: ["company_name", "company_gst_number", "company_cin_number", "company_email", "company_phone"],
   finance: ["currency_symbol", "currency_code", "tax_percentage"],
   alerts: ["document_expiry_alert_days", "maintenance_alert_days", "default_booking_status"],
   terms: ["terms_and_conditions"],
@@ -129,6 +130,9 @@ export default function Settings() {
     }
     if (data.company_gst_number && data.company_gst_number.trim().length > 15) {
       return { tab: "general", field: "company_gst_number", message: "GST / Tax ID Number cannot exceed 15 characters." };
+    }
+    if (data.company_cin_number && data.company_cin_number.trim().length > 30) {
+      return { tab: "general", field: "company_cin_number", message: "Company CIN No. cannot exceed 30 characters." };
     }
 
     // Finance Tab
@@ -244,7 +248,10 @@ export default function Settings() {
           <div className="settings-summary-info">
             <label>Business &amp; GST</label>
             <strong>{settings.company_name || "Rent A Ride Desk"}</strong>
-            <span className="settings-summary-sub">GSTIN: {settings.company_gst_number || "Not Registered"}</span>
+            <span className="settings-summary-sub">
+              GSTIN: {settings.company_gst_number || "Not Registered"}
+              {settings.company_cin_number ? ` · CIN: ${settings.company_cin_number}` : ""}
+            </span>
           </div>
         </div>
 
@@ -375,6 +382,20 @@ export default function Settings() {
               />
               <span className="field-hint">15-digit GST identification number for invoices &amp; compliance.</span>
               {fieldError?.field === "company_gst_number" && <span className="field-error-msg">{fieldError.message}</span>}
+            </div>
+
+            <div className="field-group">
+              <label htmlFor="company_cin_number">Company CIN No.</label>
+              <input
+                id="company_cin_number"
+                value={settings.company_cin_number || ""}
+                onChange={(e) => handleChange("company_cin_number", e.target.value.toUpperCase())}
+                placeholder="e.g. U63040MH2020PTC123456"
+                maxLength={30}
+                className={fieldError?.field === "company_cin_number" ? "has-error" : ""}
+              />
+              <span className="field-hint">Corporate Identification Number (optional, max 30 characters).</span>
+              {fieldError?.field === "company_cin_number" && <span className="field-error-msg">{fieldError.message}</span>}
             </div>
 
             <div className="field-group">

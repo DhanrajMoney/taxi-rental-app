@@ -18,7 +18,8 @@ class SettingsApiTest extends TestCase
 
         $response->assertStatus(200)
             ->assertJsonPath('settings.company_name', 'Rent A Ride Desk')
-            ->assertJsonPath('settings.company_gst_number', '27AADCR2345A1Z1');
+            ->assertJsonPath('settings.company_gst_number', '27AADCR2345A1Z1')
+            ->assertJsonPath('settings.company_cin_number', '');
     }
 
     public function test_admin_can_update_settings()
@@ -29,6 +30,7 @@ class SettingsApiTest extends TestCase
             'settings' => [
                 'company_name' => 'RideDesk Global Operations',
                 'company_gst_number' => '07AAAAA0000A1Z5',
+                'company_cin_number' => 'U63090MH2020PTC123456',
                 'currency_symbol' => '$',
                 'tax_percentage' => '7.50',
             ],
@@ -37,11 +39,17 @@ class SettingsApiTest extends TestCase
         $response->assertStatus(200)
             ->assertJsonPath('settings.company_name', 'RideDesk Global Operations')
             ->assertJsonPath('settings.company_gst_number', '07AAAAA0000A1Z5')
+            ->assertJsonPath('settings.company_cin_number', 'U63090MH2020PTC123456')
             ->assertJsonPath('settings.currency_symbol', '$');
 
         $this->assertDatabaseHas('settings', [
             'key' => 'company_gst_number',
             'value' => '07AAAAA0000A1Z5',
+        ]);
+
+        $this->assertDatabaseHas('settings', [
+            'key' => 'company_cin_number',
+            'value' => 'U63090MH2020PTC123456',
         ]);
     }
 

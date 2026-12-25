@@ -22,6 +22,7 @@ class SettingController extends Controller
         $allowedKeys = [
             'company_name',
             'company_gst_number',
+            'company_cin_number',
             'company_email',
             'company_phone',
             'currency_symbol',
@@ -37,6 +38,7 @@ class SettingController extends Controller
             'settings' => ['required', 'array'],
             'settings.company_name' => ['nullable', 'string', 'max:150'],
             'settings.company_gst_number' => ['nullable', 'string', 'max:20'],
+            'settings.company_cin_number' => ['nullable', 'string', 'max:30'],
             'settings.company_email' => ['nullable', 'email', 'max:150'],
             'settings.company_phone' => ['nullable', 'string', 'max:50'],
             'settings.currency_symbol' => ['nullable', 'string', 'max:10'],
