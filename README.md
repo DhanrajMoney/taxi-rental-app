@@ -1,8 +1,8 @@
 # RideDesk Taxi Rental App
 
-*Last Updated: 2026-12-25*
+*Last Updated: 2026-12-26*
 
-> **Current Version:** `v1.7.5` | **Architecture:** Laravel 11 API + React 18 / Vite 5 SPA
+> **Current Version:** `v1.8.0` | **Architecture:** Laravel 11 API + React 18 / Vite 5 SPA
 
 RideDesk is an enterprise-grade taxi rental operations management system split into two independently runnable applications:
 
@@ -17,7 +17,7 @@ RideDesk is an enterprise-grade taxi rental operations management system split i
 - `backend-laravel/routes/api.php` defines the REST API endpoints.
 - `backend-laravel/database/migrations/` contains database migrations, including vehicle photography, ownership, company GST registration, and performance indexes.
 - `backend-laravel/tests/` contains backend unit and feature tests (**77 tests, 402 assertions**).
-- `frontend-react/src/pages/` contains the dashboard workspace pages (`DashboardOverview.jsx`, `Bookings.jsx`, `Taxis.jsx`, `Drivers.jsx`, `Offices.jsx`, `Users.jsx`, `Settings.jsx`, `Maintenance.jsx`, `Reports.jsx`, `ImportData.jsx`).
+- `frontend-react/src/pages/` contains the dashboard workspace pages (`DashboardOverview.jsx`, `Bookings.jsx`, `DriverWorkspace.jsx`, `Taxis.jsx`, `Drivers.jsx`, `Offices.jsx`, `Users.jsx`, `Settings.jsx`, `Maintenance.jsx`, `Reports.jsx`, `ImportData.jsx`).
 - `frontend-react/src/components/` contains reusable UI modals, drawers, and form components (`TaxiForm.jsx`, `DriverForm.jsx`, `UserForm.jsx`, `ExpenseModal.jsx`, `BookingExpensesTab.jsx`, `DocumentsPanel.jsx`, `ProfileModal.jsx`, `CancelBookingModal.jsx`, `NotificationDropdown.jsx`).
 - `frontend-react/src/api/` contains the Axios API client layer with interceptors.
 - `frontend-react/src/styles/` contains modular, scoped stylesheets matching the command-center design system (`taxis.css`, `taxi-form.css`, `bookings.css`, `booking-form.css`, `drivers.css`, `offices.css`, `users.css`, `settings.css`, `maintenance.css`, `reports.css`, `expenses.css`, etc.).

@@ -696,7 +696,7 @@ export default function Bookings({ canManage }) {
                       onClick={() => toggleColumnSort("id_asc", "newest")}
                       title="Sort by Booking Ref"
                     >
-                      <span>Ref</span>
+                      <span>ID</span>
                       <span className="bk-sort-indicator">
                         {sortBy === "id_asc" ? "↑" : sortBy === "newest" ? "↓" : "↕"}
                       </span>

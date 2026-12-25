@@ -430,7 +430,7 @@ Build a complete taxi rental operations dashboard for admins, staff, and drivers
 
 ## Technical Checklist
 
-- Current UI app version: `1.7.5`.
+- Current UI app version: `1.8.0`.
 - Whenever a feature is implemented, increment `APP_VERSION` in `frontend-react/src/App.jsx` and update this version here.
 - Add Laravel migrations, models, requests, policies, and API resources for each feature.
 - Add focused API tests for permissions and validation.

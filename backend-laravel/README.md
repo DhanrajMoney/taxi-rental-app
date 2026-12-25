@@ -1,6 +1,6 @@
 # RideDesk Backend — Laravel + MySQL
 
-*Last Updated: 2026-12-25*
+*Last Updated: 2026-12-26*
 
 The RideDesk Laravel API provides authentication and taxi, driver, booking, maintenance, and dashboard workflows.
 

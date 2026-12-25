@@ -1,6 +1,6 @@
 # Rent A Ride Desk Frontend — React (Vite)
 
-*Last Updated: 2026-12-25*
+*Last Updated: 2026-12-26*
 
 React/Vite operations dashboard for taxis, drivers, bookings, maintenance, and overview metrics, wired to the Laravel API in `../backend-laravel`.
 

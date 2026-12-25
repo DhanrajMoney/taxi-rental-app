@@ -1,6 +1,6 @@
 # Taxi Rental App Feature Test Cases
 
-*Last Updated: 2026-12-25*
+*Last Updated: 2026-12-26*
 
 This document was derived from the current plan in `plan.md` and is intended to be used with the feature-test-case-writer skill.
 
